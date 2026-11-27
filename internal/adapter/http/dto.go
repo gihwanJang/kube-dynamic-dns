@@ -199,3 +199,48 @@ func syncResultFromApp(r app.SyncResult) syncResultDTO {
 	}
 	return out
 }
+
+// syncStatusDTO는 동기화 실행 현황 응답이다. 시각은 아직 없으면 생략한다.
+type syncStatusDTO struct {
+	DryRun              bool                `json:"dry_run"`
+	Runs                uint64              `json:"runs"`
+	Failures            uint64              `json:"failures"`
+	ConsecutiveFailures uint64              `json:"consecutive_failures"`
+	LastRunAt           *time.Time          `json:"last_run_at,omitempty"`
+	LastSuccessAt       *time.Time          `json:"last_success_at,omitempty"`
+	LastError           string              `json:"last_error,omitempty"`
+	LastResult          syncStatusResultDTO `json:"last_result"`
+}
+
+// syncStatusResultDTO는 마지막 실행의 결과 요약이다.
+type syncStatusResultDTO struct {
+	Changes       int      `json:"changes"`
+	FailedChanges int      `json:"failed_changes"`
+	Unmanaged     int      `json:"unmanaged"`
+	FailOpen      []string `json:"fail_open"`
+}
+
+func syncStatusFromApp(st app.SyncStatus) syncStatusDTO {
+	return syncStatusDTO{
+		DryRun:              st.DryRun,
+		Runs:                st.Runs,
+		Failures:            st.Failures,
+		ConsecutiveFailures: st.ConsecutiveFailures,
+		LastRunAt:           timeOrNil(st.LastRunAt),
+		LastSuccessAt:       timeOrNil(st.LastSuccessAt),
+		LastError:           st.LastError,
+		LastResult: syncStatusResultDTO{
+			Changes:       st.LastChanges,
+			FailedChanges: st.LastFailedChanges,
+			Unmanaged:     st.LastUnmanaged,
+			FailOpen:      append([]string{}, st.LastFailOpen...),
+		},
+	}
+}
+
+func timeOrNil(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}

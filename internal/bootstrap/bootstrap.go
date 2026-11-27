@@ -82,7 +82,11 @@ func Run(ctx context.Context) error {
 		log.Printf("created initial admin user %q", domain.NormalizeUsername(cfg.AdminUsername))
 	}
 
-	httpadapter.NewAppHandler(services, httpadapter.Options{CookieSecure: cfg.CookieSecure, Web: web.Dist()}).Register(engine)
+	httpadapter.NewAppHandler(services, httpadapter.Options{
+		CookieSecure:   cfg.CookieSecure,
+		Web:            web.Dist(),
+		DisableMetrics: !cfg.MetricsEnabled,
+	}).Register(engine)
 
 	// 주기 작업(헬스체크 → DNS 동기화 → 이력 정리). Run이 어떤 경로로 끝나든 루프를 멈추고
 	// 끝날 때까지 기다린 뒤 DB를 닫는다. (defer는 역순 실행: cancelLoop → wg.Wait → db.Close)

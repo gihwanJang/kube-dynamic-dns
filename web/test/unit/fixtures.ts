@@ -1,4 +1,4 @@
-import type { APIToken, DNSRecord, Event, ProviderRecord, Role, Session, Target, User } from '../../src/types'
+import type { APIToken, DNSRecord, Event, ProviderRecord, Role, Session, SyncStatus, Target, User } from '../../src/types'
 
 export const now = '2026-11-24T01:02:03Z'
 
@@ -37,4 +37,18 @@ export function event(over: Partial<Event> = {}): Event {
 
 export function token(over: Partial<APIToken> = {}): APIToken {
   return { id: 'k1', user_id: 'u-editor', name: 'ci', hint: 'kdd_abcd…', created_at: now, ...over }
+}
+
+/** 정상적으로 돌고 있는 동기화 현황 */
+export function syncStatus(over: Partial<SyncStatus> = {}): SyncStatus {
+  return {
+    dry_run: false,
+    runs: 12,
+    failures: 0,
+    consecutive_failures: 0,
+    last_run_at: now,
+    last_success_at: now,
+    last_result: { changes: 0, failed_changes: 0, unmanaged: 0, fail_open: [] },
+    ...over,
+  }
 }

@@ -17,6 +17,10 @@ spec:
     metadata:
       labels:
         app: kube-dynamic-dns
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
     spec:
       # 클러스터에 StorageClass가 없어 hostPath를 쓴다. 데이터가 노드에 남도록 노드를 고정한다.
       nodeSelector:

@@ -18,7 +18,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Env != "dev" || cfg.Port != 8080 || cfg.GinMode != "debug" || cfg.DataDir != "./data" ||
 		len(cfg.TrustedProxies) != 0 || cfg.HealthCheckInterval != 30*time.Second || cfg.CloudflareEnabled() ||
 		cfg.HistoryRetention != 720*time.Hour || cfg.SyncDryRun ||
-		cfg.AdminUsername != "admin" || cfg.AdminPassword != "" || cfg.SessionTTL != 12*time.Hour || cfg.CookieSecure {
+		cfg.AdminUsername != "admin" || cfg.AdminPassword != "" || cfg.SessionTTL != 12*time.Hour || cfg.CookieSecure || !cfg.MetricsEnabled {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 }
@@ -28,6 +28,7 @@ func TestLoadPriority(t *testing.T) {
 	t.Setenv("APP_ENV", "staging")
 	t.Setenv("PORT", "9000") // 셸 환경 변수가 최우선
 	t.Setenv("HEALTH_CHECK_INTERVAL", "0")
+	t.Setenv("METRICS_ENABLED", "false")
 
 	testutil.NoErr(t, os.WriteFile(".env.staging", []byte("PORT=1111\nGIN_MODE=release\n"), 0o600))
 	testutil.NoErr(t, os.WriteFile(".env", []byte("GIN_MODE=test\nDATA_DIR=/tmp/x\nTRUSTED_PROXIES=10.0.0.1,10.0.0.0/8\n"), 0o600))
@@ -36,6 +37,9 @@ func TestLoadPriority(t *testing.T) {
 	testutil.NoErr(t, err)
 	if cfg.HealthCheckInterval != 0 {
 		t.Errorf("HealthCheckInterval = %v, want 0 (disabled)", cfg.HealthCheckInterval)
+	}
+	if cfg.MetricsEnabled {
+		t.Errorf("MetricsEnabled = true, want false")
 	}
 	if cfg.Port != 9000 {
 		t.Errorf("Port = %d, want 9000 (shell env)", cfg.Port)

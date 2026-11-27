@@ -94,3 +94,8 @@ func (h *AppHandler) syncDNS(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, syncResultFromApp(result))
 }
+
+// dnsStatus는 동기화 실행 현황(마지막 실행·성공 시각, 마지막 오류, 누적 횟수)을 반환한다.
+func (h *AppHandler) dnsStatus(c *gin.Context) {
+	c.JSON(http.StatusOK, syncStatusFromApp(h.s.Sync.Status()))
+}

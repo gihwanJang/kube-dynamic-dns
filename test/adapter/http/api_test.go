@@ -298,7 +298,9 @@ func TestDNSSyncAPI(t *testing.T) {
 
 func TestDNSNotConfigured(t *testing.T) {
 	a := newAPI(t, withoutDNS)
-	for _, tc := range []struct{ method, path string }{{"GET", "/api/v1/dns/records"}, {"POST", "/api/v1/dns/sync"}} {
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/api/v1/dns/records"}, {"GET", "/api/v1/dns/status"}, {"POST", "/api/v1/dns/sync"},
+	} {
 		if out := a.must(http.StatusServiceUnavailable, tc.method, tc.path, nil); !strings.Contains(str(out, "error"), "not configured") {
 			t.Fatalf("%s = %v", tc.path, out)
 		}
@@ -323,6 +325,7 @@ func TestInternalErrors(t *testing.T) {
 		{"GET", "/api/v1/targets?ip=203.0.113.10"},
 		{"GET", "/api/v1/history"},
 		{"GET", "/api/v1/targets/" + id},
+		{"GET", "/metrics"},
 	} {
 		got, out := a.call(tc.method, tc.path, nil)
 		if got != http.StatusInternalServerError || out["error"] != "internal server error" {

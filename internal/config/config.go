@@ -47,6 +47,9 @@ type Config struct {
 
 	// CookieSecure는 세션 쿠키를 HTTPS에서만 보내게 한다. prod에서는 true여야 한다.
 	CookieSecure bool `env:"COOKIE_SECURE" validate:"required_if=Env prod"`
+
+	// MetricsEnabled는 GET /metrics(Prometheus, 인증 없음)를 연다.
+	MetricsEnabled bool `env:"METRICS_ENABLED" envDefault:"true"`
 }
 
 // CloudflareEnabled는 Cloudflare 설정이 지정됐는지 여부이다.
