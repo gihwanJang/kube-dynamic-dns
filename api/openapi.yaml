@@ -82,6 +82,24 @@ paths:
             application/yaml:
               schema: { type: string }
 
+  /metrics:
+    get:
+      tags: [system]
+      operationId: getMetrics
+      summary: Prometheus 메트릭
+      description: |
+        타겟 헬스(`kdd_targets`, `kdd_target_serving`)와 DNS 동기화 현황(`kdd_dns_sync_*`)을
+        Prometheus 텍스트 형식으로 반환한다. 동기화 횟수는 프로세스 시작 이후 누적이다.
+        `METRICS_ENABLED=false`면 이 경로를 열지 않는다(404).
+      security: []
+      responses:
+        "200":
+          description: Prometheus 텍스트 노출 형식
+          content:
+            text/plain:
+              schema: { type: string }
+        "500": { $ref: "#/components/responses/InternalError" }
+
   /api/v1/auth/login:
     post:
       tags: [auth]
@@ -700,6 +718,23 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500": { $ref: "#/components/responses/InternalError" }
 
+  /api/v1/dns/status:
+    get:
+      tags: [dns]
+      operationId: getDNSSyncStatus
+      summary: 동기화 실행 현황
+      description: |
+        주기 동기화와 `POST /api/v1/dns/sync`(dry_run 제외)의 마지막 실행·성공 시각, 마지막 오류, 누적 횟수.
+        프로세스 메모리에만 있어 재시작하면 초기화된다.
+      responses:
+        "200":
+          description: 동기화 현황
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/DNSNotConfigured" }
+
   /api/v1/dns/records:
     get:
       tags: [dns]
@@ -1276,6 +1311,32 @@ components:
           type: array
           description: 타겟이 모두 unhealthy라 전부 유지한 레코드 이름
           items: { type: string }
+
+    SyncStatus:
+      type: object
+      additionalProperties: false
+      required: [dry_run, runs, failures, consecutive_failures, last_result]
+      properties:
+        dry_run: { type: boolean, description: SYNC_DRY_RUN 설정 (true면 변경을 적용하지 않음) }
+        runs: { type: integer, minimum: 0, description: 시작 이후 실행 횟수 }
+        failures: { type: integer, minimum: 0, description: 그중 실패한 횟수 (벤더 조회 실패 또는 변경 하나 이상 실패) }
+        consecutive_failures: { type: integer, minimum: 0, description: 마지막 성공 이후 연속 실패 횟수 (0이면 정상) }
+        last_run_at: { type: string, format: date-time, description: 마지막 실행 시각 (아직 없으면 생략) }
+        last_success_at: { type: string, format: date-time, description: 마지막으로 성공한 시각 (아직 없으면 생략) }
+        last_error: { type: string, description: 마지막 실행의 오류 (성공이면 생략) }
+        last_result:
+          type: object
+          additionalProperties: false
+          description: 마지막 실행의 결과 요약
+          required: [changes, failed_changes, unmanaged, fail_open]
+          properties:
+            changes: { type: integer, minimum: 0, description: 계획한 변경 수 }
+            failed_changes: { type: integer, minimum: 0, description: 그중 적용에 실패한 수 }
+            unmanaged: { type: integer, minimum: 0, description: 관리 표시가 없어 건드리지 않은 레코드 수 }
+            fail_open:
+              type: array
+              description: 타겟이 모두 unhealthy라 전부 유지한 레코드 이름
+              items: { type: string }
 
     SyncError:
       type: object

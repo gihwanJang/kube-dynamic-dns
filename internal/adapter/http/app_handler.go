@@ -21,6 +21,8 @@ type Options struct {
 	CookieSecure bool
 	// Web은 웹 UI 빌드 결과(index.html, assets/…)이다. nil이면 웹 UI를 제공하지 않는다.
 	Web fs.FS
+	// DisableMetrics는 GET /metrics(Prometheus)를 끈다.
+	DisableMetrics bool
 }
 
 // AppHandler는 HTTP 요청을 유스케이스(app 계층)로 전달한다.
@@ -38,11 +40,11 @@ func NewAppHandler(services app.Services, opts Options) *AppHandler {
 
 // Register는 라우트를 등록한다. 권한은 역할로 나뉜다 (admin > editor > viewer).
 //
-//	GET  /healthz, /openapi.yaml                   인증 없음
+//	GET  /healthz, /openapi.yaml, /metrics         인증 없음 (/metrics는 끌 수 있음)
 //	POST /api/v1/auth/login                        인증 없음 (세션 쿠키 발급)
 //	/api/v1 (세션 쿠키 또는 Bearer API 토큰)
 //	  auth/me, auth/logout, auth/password, auth/tokens   로그인한 모든 사용자 (본인 것만)
-//	  GET  records, targets, history, dns/records        viewer 이상
+//	  GET  records, targets, history, dns/records, dns/status   viewer 이상
 //	  그 외 records, targets, dns 변경과 dns/sync         editor 이상
 //	  users                                              admin
 //	그 외 경로                                     웹 UI (SPA)
@@ -50,6 +52,9 @@ func (h *AppHandler) Register(r *gin.Engine) {
 	r.Use(securityHeaders)
 	r.GET("/healthz", h.health)
 	r.GET("/openapi.yaml", openAPISpec)
+	if !h.opts.DisableMetrics {
+		r.GET("/metrics", h.metrics)
+	}
 	r.NoRoute(h.serveWeb)
 
 	api := r.Group("/api/v1", limitBody)
@@ -88,6 +93,7 @@ func (h *AppHandler) Register(r *gin.Engine) {
 
 	// DNS 벤더 (설정 시)
 	dnsView := view.Group("/dns", h.requireDNS)
+	dnsView.GET("/status", h.dnsStatus)
 	dnsView.GET("/records", h.listDNSRecords)
 	dnsView.GET("/records/:id", h.getDNSRecord)
 	dnsEdit := edit.Group("/dns", h.requireDNS)

@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api'
 import { useAuth } from '../auth'
-import { Card, Empty, ErrorBox, Field, Loading, PageHeader } from '../components/ui'
+import { Card, Empty, ErrorBox, Field, Loading, PageHeader, formatTime } from '../components/ui'
 import { useAction, useResource } from '../hooks'
-import { recordTypes, type List, type ProviderRecord, type RecordType, type SyncResult } from '../types'
+import { recordTypes, type List, type ProviderRecord, type RecordType, type SyncResult, type SyncStatus } from '../types'
 
 const managedMarker = 'managed-by: kube-dynamic-dns'
 
@@ -18,8 +18,13 @@ export function DnsPage() {
       }),
     [],
   )
+  const status = useResource(() => api.get<SyncStatus>('/dns/status'), [])
   const [editing, setEditing] = useState<ProviderRecord | 'new' | null>(null)
   const del = useAction()
+  const reload = () => {
+    records.reload()
+    status.reload()
+  }
 
   if (notConfigured) {
     return (
@@ -38,7 +43,7 @@ export function DnsPage() {
     if (!confirm(`벤더 레코드 ${r.name} (${r.type} ${r.content})를 삭제할까요?`)) return
     void del.run(async () => {
       await api.del(`/dns/records/${r.id}`)
-      records.reload()
+      reload()
     })
   }
 
@@ -48,7 +53,7 @@ export function DnsPage() {
         title="DNS 벤더"
         actions={
           <>
-            <button className="btn" onClick={records.reload}>
+            <button className="btn" onClick={reload}>
               새로고침
             </button>
             {can('editor') && (
@@ -61,17 +66,18 @@ export function DnsPage() {
       >
         Cloudflare에 실제로 있는 레코드입니다. 동기화는 관리 표시(<code>{managedMarker}</code>)가 있는 레코드만 지웁니다.
       </PageHeader>
-      {can('editor') && <SyncCard onApplied={records.reload} />}
+      {status.data && <SyncStatusCard status={status.data} />}
+      {can('editor') && <SyncCard onApplied={reload} />}
       {editing && (
         <ProviderRecordForm
           record={editing === 'new' ? undefined : editing}
           onDone={() => {
             setEditing(null)
-            records.reload()
+            reload()
           }}
         />
       )}
-      <ErrorBox error={records.error || del.error} />
+      <ErrorBox error={records.error || status.error || del.error} />
       <Loading loading={records.loading && !records.data} />
       {records.data && (
         <Card title="벤더 레코드">
@@ -125,6 +131,50 @@ export function DnsPage() {
         </Card>
       )}
     </>
+  )
+}
+
+/** 주기 동기화가 잘 돌고 있는지 보여 준다. 실패 중이면 마지막 오류를 그대로 보여 준다. */
+function SyncStatusCard({ status }: { status: SyncStatus }) {
+  const last = status.last_result
+  let badge = { kind: 'healthy', label: '정상' }
+  if (status.runs === 0) badge = { kind: 'unknown', label: '아직 실행 전' }
+  else if (status.consecutive_failures > 0) badge = { kind: 'unhealthy', label: `실패 (연속 ${status.consecutive_failures}회)` }
+
+  return (
+    <Card
+      title="동기화 상태"
+      actions={
+        <span className={`badge badge-${badge.kind}`}>
+          <span className="dot" />
+          {badge.label}
+        </span>
+      }
+    >
+      <ErrorBox error={status.last_error && `마지막 동기화 실패: ${status.last_error}`} />
+      {status.dry_run && (
+        <p className="muted small">
+          <code>SYNC_DRY_RUN</code>이 켜져 있어 변경을 계산만 하고 적용하지 않습니다.
+        </p>
+      )}
+      <dl className="details">
+        <dt>마지막 실행</dt>
+        <dd>{formatTime(status.last_run_at)}</dd>
+        <dt>마지막 성공</dt>
+        <dd>{formatTime(status.last_success_at)}</dd>
+        <dt>실행 횟수</dt>
+        <dd>
+          {status.runs}회 (실패 {status.failures}회) <span className="muted small">서버 시작 이후</span>
+        </dd>
+        <dt>마지막 결과</dt>
+        <dd>
+          변경 {last.changes}건
+          {last.failed_changes > 0 && <span className="text-danger"> (실패 {last.failed_changes}건)</span>}
+          {last.unmanaged > 0 && ` · 건드리지 않은 수동 레코드 ${last.unmanaged}건`}
+          {last.fail_open.length > 0 && ` · 모든 타겟이 비정상이라 유지: ${last.fail_open.join(', ')}`}
+        </dd>
+      </dl>
+    </Card>
   )
 }
 

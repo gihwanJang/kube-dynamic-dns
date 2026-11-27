@@ -89,6 +89,18 @@ export interface SyncResult {
   fail_open: string[]
 }
 
+/** 동기화 실행 현황 (GET /dns/status). 서버를 재시작하면 초기화된다. */
+export interface SyncStatus {
+  dry_run: boolean
+  runs: number
+  failures: number
+  consecutive_failures: number
+  last_run_at?: string
+  last_success_at?: string
+  last_error?: string
+  last_result: { changes: number; failed_changes: number; unmanaged: number; fail_open: string[] }
+}
+
 export interface Event {
   id: string
   kind: string

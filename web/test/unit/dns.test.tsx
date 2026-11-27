@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { SyncResult } from '../../src/types'
-import { providerRecord } from './fixtures'
+import { now, providerRecord, syncStatus } from './fixtures'
 import { renderApp } from './render'
 import { fail, reply } from './server'
 
@@ -125,12 +125,61 @@ describe('DNS 벤더', () => {
       'POST /dns/sync': { dry_run: true, changes: [], unmanaged: [], fail_open: [] },
     })
     await user.click(await screen.findByRole('button', { name: '미리 보기' }))
-    expect(await screen.findByText(/변경 0건/)).toBeInTheDocument()
+    expect((await screen.findByText('계획')).closest('p')).toHaveTextContent('변경 0건')
     expect(screen.queryByRole('columnheader', { name: '사유' })).not.toBeInTheDocument()
 
     server.on('POST /dns/sync', fail(502, 'sync failed'))
     await user.click(screen.getByRole('button', { name: '지금 적용' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('sync failed')
     await vi.waitFor(() => expect(server.requests('GET /dns/records')).toHaveLength(2))
+  })
+
+  it('동기화 상태를 viewer에게도 보여 준다', async () => {
+    renderApp('/dns', 'viewer', { 'GET /dns/records': { items: [] } })
+    const card = (await screen.findByRole('heading', { name: '동기화 상태' })).closest('section')!
+    expect(within(card).getByText('정상')).toBeInTheDocument()
+    expect(within(card).getByText(/12회 \(실패 0회\)/)).toBeInTheDocument()
+    expect(within(card).getByText('변경 0건')).toBeInTheDocument()
+    expect(within(card).getAllByText(new Date(now).toLocaleString())).toHaveLength(2)
+    expect(within(card).queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: '동기화 실패' })).not.toBeInTheDocument()
+  })
+
+  it('동기화가 실패 중이면 마지막 오류와 메뉴 경고를 보여 준다', async () => {
+    renderApp('/dns', 'viewer', {
+      'GET /dns/records': { items: [] },
+      'GET /dns/status': syncStatus({
+        dry_run: true,
+        failures: 3,
+        consecutive_failures: 3,
+        last_success_at: undefined,
+        last_error: 'cloudflare GET dns_records: status 401: 10000: Authentication error',
+        last_result: { changes: 2, failed_changes: 1, unmanaged: 4, fail_open: ['api.example.com/A'] },
+      }),
+    })
+    const card = (await screen.findByRole('heading', { name: '동기화 상태' })).closest('section')!
+    expect(within(card).getByText('실패 (연속 3회)')).toBeInTheDocument()
+    expect(within(card).getByRole('alert')).toHaveTextContent('마지막 동기화 실패: cloudflare GET dns_records: status 401')
+    expect(within(card).getByText(/적용하지 않습니다/)).toBeInTheDocument()
+    expect(within(card).getByText('—')).toBeInTheDocument() // 성공한 적 없음
+    const result = within(card).getByText('마지막 결과').nextElementSibling!
+    expect(result).toHaveTextContent('변경 2건 (실패 1건) · 건드리지 않은 수동 레코드 4건 · 모든 타겟이 비정상이라 유지: api.example.com/A')
+    expect(await screen.findByRole('img', { name: '동기화 실패' })).toBeInTheDocument()
+  })
+
+  it('아직 실행 전이거나 현황을 못 불러오면 그대로 알려 준다', async () => {
+    const { user, server } = renderApp('/dns', 'viewer', {
+      'GET /dns/records': { items: [] },
+      'GET /dns/status': syncStatus({ runs: 0, last_run_at: undefined, last_success_at: undefined }),
+    })
+    const card = (await screen.findByRole('heading', { name: '동기화 상태' })).closest('section')!
+    expect(within(card).getByText('아직 실행 전')).toBeInTheDocument()
+    expect(within(card).getAllByText('—')).toHaveLength(2)
+
+    // 새로고침은 현황도 다시 불러온다. 실패하면 오류를 보여 주되 마지막으로 받은 현황은 남긴다.
+    server.on('GET /dns/status', fail(500, 'internal server error'))
+    await user.click(screen.getByRole('button', { name: '새로고침' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('internal server error')
+    expect(screen.getByText('아직 실행 전')).toBeInTheDocument()
   })
 })

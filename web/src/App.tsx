@@ -1,6 +1,8 @@
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { api } from './api'
 import { useAuth } from './auth'
 import { RoleBadge } from './components/ui'
+import { useResource } from './hooks'
 import { AccountPage } from './pages/Account'
 import { DnsPage } from './pages/Dns'
 import { HistoryPage } from './pages/History'
@@ -10,6 +12,7 @@ import { RecordsPage } from './pages/Records'
 import { TargetDetailPage } from './pages/TargetDetail'
 import { TargetsPage } from './pages/Targets'
 import { UsersPage } from './pages/Users'
+import type { SyncStatus } from './types'
 
 export function App() {
   const { user, loading, logout, can } = useAuth()
@@ -27,7 +30,7 @@ export function App() {
         <nav>
           <NavLink to="/records">레코드</NavLink>
           <NavLink to="/targets">타겟</NavLink>
-          <NavLink to="/dns">DNS 벤더</NavLink>
+          <DnsNavLink />
           <NavLink to="/history">이력</NavLink>
           {can('admin') && <NavLink to="/users">사용자</NavLink>}
         </nav>
@@ -56,5 +59,25 @@ export function App() {
         </Routes>
       </main>
     </div>
+  )
+}
+
+/**
+ * DNS 벤더 메뉴. 마지막 동기화가 실패한 상태면 어느 화면에서든 보이도록 경고 표시를 붙인다.
+ * 화면을 옮길 때마다 현황을 다시 확인한다. 벤더 미설정(503) 등 조회 실패는 표시 없이 넘어간다.
+ */
+function DnsNavLink() {
+  const { pathname } = useLocation()
+  const status = useResource(() => api.get<SyncStatus>('/dns/status').catch(() => undefined), [pathname])
+  const failing = (status.data?.consecutive_failures ?? 0) > 0
+  return (
+    <NavLink to="/dns">
+      DNS 벤더
+      {failing && (
+        <span className="nav-alert" role="img" aria-label="동기화 실패" title="마지막 DNS 동기화가 실패했습니다">
+          !
+        </span>
+      )}
+    </NavLink>
   )
 }

@@ -375,3 +375,109 @@ func TestSyncRecordsHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncStatus(t *testing.T) {
+	t.Run("counts runs and applied changes", func(t *testing.T) {
+		f := newSyncFixture(t, app.SyncOptions{})
+		if st := f.svc.Status(); st.Runs != 0 || st.DryRun || !st.LastRunAt.IsZero() || !st.LastSuccessAt.IsZero() ||
+			len(st.ChangesApplied) != len(app.SyncActions) || len(st.ChangesFailed) != len(app.SyncActions) {
+			t.Fatalf("initial status = %+v", st)
+		}
+
+		f.record(t, "api.example.com", domain.RecordTypeA, 300, "203.0.113.10", "203.0.113.11")
+		_, err := f.svc.Plan(ctx) // 계획만 계산한 것은 세지 않는다
+		testutil.NoErr(t, err)
+		if st := f.svc.Status(); st.Runs != 0 {
+			t.Fatalf("plan must not count as a run: %+v", st)
+		}
+
+		before := time.Now().Add(-time.Second)
+		f.sync(t)
+		f.setHealth(t, "203.0.113.10", domain.HealthUnhealthy)
+		f.setHealth(t, "203.0.113.11", domain.HealthUnhealthy)
+		f.cf.Seed(testutil.FakeRecord{Name: "api.example.com", Type: "A", Content: "198.51.100.1", TTL: 300})
+		f.sync(t) // 모두 unhealthy → fail-open, 수동 레코드는 그대로
+
+		st := f.svc.Status()
+		if st.Runs != 2 || st.Failures != 0 || st.ConsecutiveFailures != 0 || st.LastError != "" ||
+			st.LastRunAt.Before(before) || !st.LastSuccessAt.Equal(st.LastRunAt) {
+			t.Fatalf("status = %+v", st)
+		}
+		if st.ChangesApplied[app.SyncCreate] != 2 || st.ChangesApplied[app.SyncDelete] != 0 || st.ChangesFailed[app.SyncCreate] != 0 {
+			t.Fatalf("change counters = %+v / %+v", st.ChangesApplied, st.ChangesFailed)
+		}
+		if st.LastChanges != 0 || st.LastFailedChanges != 0 || st.LastUnmanaged != 1 ||
+			!slices.Equal(st.LastFailOpen, []string{"api.example.com/A"}) {
+			t.Fatalf("last result = %+v", st)
+		}
+
+		// 반환값은 사본이라 고쳐도 내부 상태가 바뀌지 않는다
+		st.LastFailOpen[0] = "changed"
+		st.ChangesApplied[app.SyncCreate] = 99
+		if again := f.svc.Status(); again.LastFailOpen[0] != "api.example.com/A" || again.ChangesApplied[app.SyncCreate] != 2 {
+			t.Fatalf("status must be a copy: %+v", again)
+		}
+	})
+
+	t.Run("tracks failures and recovery", func(t *testing.T) {
+		f := newSyncFixture(t, app.SyncOptions{})
+		f.record(t, "api.example.com", domain.RecordTypeA, 300, "203.0.113.10")
+		f.sync(t)
+		token := f.cf.Token
+
+		f.cf.SetToken("rotated")
+		for range 2 {
+			_, err := f.svc.SyncAll(ctx)
+			testutil.MustErr(t, err)
+		}
+		st := f.svc.Status()
+		if st.Runs != 3 || st.Failures != 2 || st.ConsecutiveFailures != 2 ||
+			!strings.Contains(st.LastError, "Authentication error") || !st.LastSuccessAt.Before(st.LastRunAt) {
+			t.Fatalf("failing status = %+v", st)
+		}
+
+		f.cf.SetToken(token)
+		f.sync(t)
+		st = f.svc.Status()
+		if st.Runs != 4 || st.Failures != 2 || st.ConsecutiveFailures != 0 || st.LastError != "" || !st.LastSuccessAt.Equal(st.LastRunAt) {
+			t.Fatalf("recovered status = %+v", st)
+		}
+	})
+
+	t.Run("counts failed changes by action", func(t *testing.T) {
+		db := testutil.OpenDB(t)
+		records := sqlite.NewRecordRepository(db)
+		r := domain.NewRecord("api.example.com", domain.RecordTypeA, "", 300)
+		r.Targets = []domain.Target{
+			*domain.NewTarget("203.0.113.10", domain.SourceKindExternal, ""),
+			*domain.NewTarget("203.0.113.11", domain.SourceKindExternal, ""),
+		}
+		testutil.NoErr(t, records.Create(ctx, r))
+		svc := app.NewSyncService(records, failingProvider{remote: []domain.ProviderRecord{
+			{ID: "1", Name: "api.example.com", Type: domain.RecordTypeA, Content: "203.0.113.10", TTL: 300},
+			{ID: "2", Name: "api.example.com", Type: domain.RecordTypeA, Content: "198.51.100.1", TTL: 300, Comment: app.ManagedMarker},
+		}}, sqlite.NewHistoryRepository(db), app.SyncOptions{})
+
+		_, err := svc.SyncAll(ctx)
+		testutil.MustErr(t, err)
+		st := svc.Status()
+		if st.Failures != 1 || st.LastChanges != 3 || st.LastFailedChanges != 3 || !strings.Contains(st.LastError, errProvider.Error()) {
+			t.Fatalf("status = %+v", st)
+		}
+		for _, a := range app.SyncActions {
+			if st.ChangesFailed[a] != 1 || st.ChangesApplied[a] != 0 {
+				t.Errorf("%s: failed=%d applied=%d", a, st.ChangesFailed[a], st.ChangesApplied[a])
+			}
+		}
+	})
+
+	t.Run("dry-run counts runs but no applied changes", func(t *testing.T) {
+		f := newSyncFixture(t, app.SyncOptions{DryRun: true})
+		f.record(t, "api.example.com", domain.RecordTypeA, 300, "203.0.113.10")
+		f.sync(t)
+		st := f.svc.Status()
+		if !st.DryRun || st.Runs != 1 || st.LastChanges != 1 || st.ChangesApplied[app.SyncCreate] != 0 || st.LastSuccessAt.IsZero() {
+			t.Fatalf("status = %+v", st)
+		}
+	})
+}

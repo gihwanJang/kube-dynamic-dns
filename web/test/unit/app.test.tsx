@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { useAuth } from '../../src/auth'
-import { record, session } from './fixtures'
+import { record, session, syncStatus } from './fixtures'
 import { renderApp } from './render'
 import { deferred, fail } from './server'
 
@@ -76,6 +76,29 @@ describe('레이아웃과 라우팅', () => {
     expect(await screen.findByRole('heading', { name: '이력' })).toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: /viewer/ }))
     expect(await screen.findByRole('heading', { name: '내 계정' })).toBeInTheDocument()
+  })
+
+  it('동기화가 실패 중이면 어느 화면에서든 DNS 벤더 메뉴에 경고를 띄우고, 화면을 옮길 때 다시 확인한다', async () => {
+    const { user, server } = renderApp('/records', 'viewer', {
+      ...records,
+      'GET /targets': { items: [] },
+      'GET /dns/status': syncStatus({ consecutive_failures: 2, last_error: 'Authentication error' }),
+    })
+    expect(await screen.findByRole('img', { name: '동기화 실패' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /DNS 벤더/ })).toHaveAttribute('href', '/dns')
+
+    server.on('GET /dns/status', syncStatus())
+    await user.click(screen.getByRole('link', { name: '타겟' }))
+    await waitFor(() => expect(screen.queryByRole('img', { name: '동기화 실패' })).not.toBeInTheDocument())
+    expect(server.requests('GET /dns/status')).toHaveLength(2)
+  })
+
+  it('DNS 벤더가 설정되지 않았으면 메뉴 경고 없이 넘어간다', async () => {
+    const { server } = renderApp('/records', 'viewer', { ...records, 'GET /dns/status': fail(503, 'dns provider is not configured') })
+    await screen.findByRole('heading', { name: '레코드' })
+    await waitFor(() => expect(server.requests('GET /dns/status')).toHaveLength(1))
+    expect(screen.queryByRole('img', { name: '동기화 실패' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('로그아웃하면 로그인 화면으로 돌아간다', async () => {

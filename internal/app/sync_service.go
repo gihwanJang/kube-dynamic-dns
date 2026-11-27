@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"kube-dynamic-dns/internal/domain"
 	"kube-dynamic-dns/internal/port"
@@ -71,6 +72,86 @@ type SyncService struct {
 	opts     SyncOptions
 	// mu는 동기화를 한 번에 하나만 실행한다 (주기 작업과 수동 API 호출이 겹쳐 중복 생성되는 것을 막음).
 	mu sync.Mutex
+	// statusMu는 status를 보호한다. 동기화가 오래 걸려도 Status()가 기다리지 않도록 mu와 따로 둔다.
+	statusMu sync.Mutex
+	status   SyncStatus
+}
+
+// SyncStatus는 동기화 실행 현황이다. 프로세스 메모리에만 있어 재시작하면 초기화된다.
+// SyncAll만 집계하고, 계획만 계산하는 Plan은 넣지 않는다.
+type SyncStatus struct {
+	// DryRun은 SYNC_DRY_RUN 설정이다 (true면 변경을 적용하지 않는다).
+	DryRun bool
+	// Runs는 실행 횟수, Failures는 그중 실패한 횟수이다 (벤더 조회 실패 또는 변경 하나 이상 실패).
+	Runs     uint64
+	Failures uint64
+	// ConsecutiveFailures는 마지막 성공 이후 연속으로 실패한 횟수이다.
+	ConsecutiveFailures uint64
+	// LastRunAt은 마지막 실행, LastSuccessAt은 마지막으로 성공한 실행이 끝난 시각이다 (없으면 zero).
+	LastRunAt     time.Time
+	LastSuccessAt time.Time
+	// LastError는 마지막 실행의 오류이다 (성공이면 빈 문자열).
+	LastError string
+	// 마지막 실행의 결과 요약.
+	LastChanges       int // 계획한 변경 수
+	LastFailedChanges int // 그중 적용에 실패한 수
+	LastUnmanaged     int
+	LastFailOpen      []string
+	// ChangesApplied·ChangesFailed는 종류별 누적 변경 수이다 (dry-run은 세지 않는다).
+	ChangesApplied map[SyncAction]uint64
+	ChangesFailed  map[SyncAction]uint64
+}
+
+// SyncActions는 동기화 변경 종류 전체이다 (적용 순서).
+var SyncActions = []SyncAction{SyncCreate, SyncUpdate, SyncDelete}
+
+// Status는 동기화 실행 현황의 사본을 반환한다.
+func (s *SyncService) Status() SyncStatus {
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	out := s.status
+	out.DryRun = s.opts.DryRun
+	out.LastFailOpen = slices.Clone(s.status.LastFailOpen)
+	out.ChangesApplied, out.ChangesFailed = map[SyncAction]uint64{}, map[SyncAction]uint64{}
+	for _, a := range SyncActions {
+		out.ChangesApplied[a] = s.status.ChangesApplied[a]
+		out.ChangesFailed[a] = s.status.ChangesFailed[a]
+	}
+	return out
+}
+
+// record는 SyncAll 한 번의 결과를 현황에 반영한다.
+func (s *SyncService) record(result SyncResult, err error) {
+	now := time.Now().UTC()
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	st := &s.status
+	if st.ChangesApplied == nil {
+		st.ChangesApplied, st.ChangesFailed = map[SyncAction]uint64{}, map[SyncAction]uint64{}
+	}
+	st.Runs++
+	st.LastRunAt = now
+	st.LastChanges, st.LastFailedChanges = len(result.Changes), 0
+	st.LastUnmanaged = len(result.Unmanaged)
+	st.LastFailOpen = slices.Clone(result.FailOpen)
+	for _, c := range result.Changes {
+		switch {
+		case c.Err != nil:
+			st.LastFailedChanges++
+			st.ChangesFailed[c.Action]++
+		case !result.DryRun:
+			st.ChangesApplied[c.Action]++
+		}
+	}
+	if err != nil {
+		st.Failures++
+		st.ConsecutiveFailures++
+		st.LastError = err.Error()
+		return
+	}
+	st.ConsecutiveFailures = 0
+	st.LastSuccessAt = now
+	st.LastError = ""
 }
 
 // NewSyncService는 SyncService를 생성한다.
@@ -85,11 +166,12 @@ func (s *SyncService) SyncAll(ctx context.Context) (SyncResult, error) {
 	defer s.mu.Unlock()
 
 	result, err := s.plan(ctx)
-	if err != nil || s.opts.DryRun {
-		return result, err
+	if err == nil && !s.opts.DryRun {
+		result.DryRun = false
+		err = s.apply(ctx, result.Changes)
 	}
-	result.DryRun = false
-	return result, s.apply(ctx, result.Changes)
+	s.record(result, err)
+	return result, err
 }
 
 // Plan은 적용하지 않고 필요한 변경만 계산한다 (결과의 DryRun은 항상 true).

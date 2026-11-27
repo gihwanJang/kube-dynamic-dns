@@ -318,6 +318,48 @@ Cloudflare ──ListRecords(전체)──▶ SyncService.plan ──▶ create 
 - `SYNC_DRY_RUN=true`면 변경을 계산해 로그로만 남깁니다(이력도 남기지 않음). 실제 Zone에 처음 연결할 때 먼저 dry-run으로 계획을 확인하길 권합니다.
 - 적용한 변경은 성공·실패 모두 이력(`dns.created/updated/deleted`, 실패 시 `error`)에 남습니다.
 
+### 동기화 상태 확인
+
+동기화 실패(예: 벤더 토큰 만료, 토큰의 IP 제한)는 DNS가 갱신되지 않는 원인이지만 로그만 봐서는 놓치기 쉽습니다. 그래서 실행 현황을 세 곳에서 볼 수 있습니다.
+
+| 어디서 | 내용 |
+|---|---|
+| 웹 UI | **DNS 벤더** 화면의 "동기화 상태" 카드(상태, 마지막 실행·성공 시각, 마지막 오류, 마지막 결과). 실패 중이면 어느 화면에서든 사이드바의 DNS 벤더 메뉴에 경고(`!`)가 붙습니다 |
+| REST API | `GET /api/v1/dns/status` (viewer 이상) |
+| Prometheus | `GET /metrics` (인증 없음, `METRICS_ENABLED=false`로 끔) |
+
+```jsonc
+// GET /api/v1/dns/status
+{
+  "dry_run": false,
+  "runs": 120, "failures": 3, "consecutive_failures": 3,   // consecutive_failures > 0 이면 실패 중
+  "last_run_at": "2026-11-27T13:48:43Z",
+  "last_success_at": "2026-11-27T13:47:13Z",
+  "last_error": "cloudflare GET dns_records: status 401: 10000: Authentication error",
+  "last_result": { "changes": 0, "failed_changes": 0, "unmanaged": 0, "fail_open": [] }
+}
+```
+
+- 주기 동기화와 `POST /dns/sync`(dry_run 제외)를 집계합니다. 계획만 계산하는 `?dry_run=true`는 넣지 않습니다.
+- 현황은 프로세스 메모리에만 있어 **재시작하면 초기화**됩니다. 지난 변경 내역은 이력(`dns.*`)에 남습니다.
+
+| 메트릭 | 타입 | 설명 |
+|---|---|---|
+| `kdd_uptime_seconds` | gauge | 서버 기동 후 경과 시간 |
+| `kdd_targets{status}` | gauge | 헬스 상태별 타겟 수 (`healthy`/`unhealthy`/`unknown`) |
+| `kdd_target_serving{ip}` | gauge | 타겟이 DNS에 포함되면 1, unhealthy라 빠지면 0 |
+| `kdd_dns_sync_enabled` | gauge | DNS 벤더 설정 여부. 0이면 아래 메트릭은 내보내지 않음 |
+| `kdd_dns_sync_dry_run` | gauge | `SYNC_DRY_RUN` 여부 |
+| `kdd_dns_sync_runs_total` / `kdd_dns_sync_failures_total` | counter | 동기화 실행·실패 횟수 |
+| `kdd_dns_sync_consecutive_failures` | gauge | 마지막 성공 이후 연속 실패 횟수 |
+| `kdd_dns_sync_last_run_timestamp_seconds` / `kdd_dns_sync_last_success_timestamp_seconds` | gauge | 마지막 실행·성공 시각 (Unix 초, 없으면 0) |
+| `kdd_dns_sync_changes_total{action,result}` | counter | 벤더 레코드 변경 수 (`create`/`update`/`delete` × `applied`/`failed`) |
+| `kdd_dns_sync_unmanaged_records` / `kdd_dns_sync_fail_open_records` | gauge | 마지막 동기화에서 건드리지 않은 수동 레코드 수 / fail-open으로 유지한 레코드 수 |
+
+알림 규칙 예: `kdd_dns_sync_consecutive_failures > 2`(동기화가 계속 실패), `time() - kdd_dns_sync_last_success_timestamp_seconds > 300`(5분 넘게 성공 없음), `kdd_target_serving == 0`(DNS에서 빠진 IP).
+
+> `/metrics`는 타겟 IP를 인증 없이 내보냅니다. 서비스를 클러스터 밖에 노출한다면 이 경로를 막거나 `METRICS_ENABLED=false`로 끄세요.
+
 ## 이력 관리
 
 운영 중 일어난 일을 `events` 테이블에 남기고 조회합니다.
@@ -629,6 +671,7 @@ curl http://localhost:58080/healthz
 | `ADMIN_PASSWORD` | 첫 admin 비밀번호. 사용자가 이미 있으면 무시 | 없음 (`.env.dev`는 개발용 값) | 8자 이상 (아니면 기동 실패) |
 | `SESSION_TTL` | 웹 로그인 세션 유효 기간 | `12h` | 0보다 큼 |
 | `COOKIE_SECURE` | 세션 쿠키를 HTTPS에서만 전송 | `false` | `APP_ENV=prod`면 `true` 필수 |
+| `METRICS_ENABLED` | `GET /metrics`(Prometheus, 인증 없음)를 엶 | `true` | `true`/`false` |
 
 > Cloudflare API Token과 `ADMIN_PASSWORD`는 비밀 값입니다. 운영용 `.env.*` 파일에 넣는다면 그 파일을 저장소에 커밋하지 마세요. 배포 환경에서는 Kubernetes Secret 등으로 주입하세요.
 
@@ -750,7 +793,7 @@ goose -dir internal/adapter/sqlite/migrations sqlite3 ./data/app.db status
 
 ## REST API
 
-모든 API는 `/api/v1` 아래에 있고 JSON을 주고받습니다. `GET /healthz`(서버 상태), `GET /openapi.yaml`(API 명세), `POST /api/v1/auth/login`만 인증 없이 열려 있습니다. 인증 방식과 역할은 위 "인증·인가"를 참고하세요.
+모든 API는 `/api/v1` 아래에 있고 JSON을 주고받습니다. `GET /healthz`(서버 상태), `GET /openapi.yaml`(API 명세), `GET /metrics`(Prometheus 메트릭), `POST /api/v1/auth/login`만 인증 없이 열려 있습니다. 인증 방식과 역할은 위 "인증·인가"를 참고하세요.
 
 ### OpenAPI 명세
 
@@ -854,6 +897,7 @@ curl -H "Authorization: Bearer $TOKEN" $B/records
 | GET | `/dns/records/{id}` | 조회 | 200 |
 | PUT | `/dns/records/{id}` | 전체 덮어쓰기 | 200 |
 | DELETE | `/dns/records/{id}` | 삭제 | 204 |
+| GET | `/dns/status` | 동기화 실행 현황 (마지막 실행·성공 시각, 마지막 오류, 누적 횟수). 아래 "동기화 상태 확인" 참고 | 200 |
 | POST | `/dns/sync` | 즉시 동기화. `?dry_run=true`면 계획만 반환. 일부 변경 실패 시 502 + `result`(변경별 `error`) | 200 |
 
 > `/dns/records`로 직접 만든 레코드는 관리 표시가 없으므로 동기화가 지우지 않습니다. 동기화 대상 레코드는 `/records`와 `/targets`로 관리하세요.
@@ -920,6 +964,7 @@ curl -H "$H" "$B/history?kind=target.health_changed&subject_id=<target-id>"
 - [x] OpenAPI 3.1 명세 (테스트로 실제 API와 일치 보장)
 - [x] 사용자 인증(세션·API 토큰)과 역할 기반 인가(admin/editor/viewer), 작업자 이력
 - [x] 웹 관리 UI (React + Vite, 바이너리에 임베드)
+- [x] 동기화 상태 노출 (웹 UI·`GET /dns/status`·Prometheus `/metrics`)
 - [ ] OIDC(SSO) 로그인
 - [x] 웹 UI 테스트 (Vitest 컴포넌트 테스트 100%, Playwright E2E)
 - [x] 테스트 커버리지 100% (`scripts/coverage.sh`)
