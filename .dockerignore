@@ -1,0 +1,15 @@
+.git
+.idea
+.junie
+.env*
+bin/
+data/
+coverage/
+deploy/
+web/node_modules/
+web/dist/
+web/coverage/
+web/test-results/
+web/playwright-report/
+web/.e2e/
+**/*.tsbuildinfo

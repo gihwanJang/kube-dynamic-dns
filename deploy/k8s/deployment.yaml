@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-dynamic-dns
+  namespace: kube-dynamic-dns
+  labels:
+    app: kube-dynamic-dns
+spec:
+  # SQLite 파일 하나를 쓰므로 인스턴스는 하나만. 교체 시 이전 파드를 먼저 내린다.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kube-dynamic-dns
+  template:
+    metadata:
+      labels:
+        app: kube-dynamic-dns
+    spec:
+      # 클러스터에 StorageClass가 없어 hostPath를 쓴다. 데이터가 노드에 남도록 노드를 고정한다.
+      nodeSelector:
+        kubernetes.io/hostname: instance-20260421-0111
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # hostPath는 root 소유로 만들어지므로 nonroot(65532)가 쓸 수 있게 소유자를 바꾼다.
+        - name: fix-data-permissions
+          image: busybox:1.37
+          command: ["sh", "-c", "chown -R 65532:65532 /data"]
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: kube-dynamic-dns
+          image: ghcr.io/gihwanjang/kube-dynamic-dns:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: APP_ENV
+              value: prod
+            - name: GIN_MODE
+              value: release
+            - name: PORT
+              value: "8080"
+            - name: DATA_DIR
+              value: /data
+            - name: COOKIE_SECURE
+              value: "true"
+            - name: HEALTH_CHECK_INTERVAL
+              value: 30s
+            - name: CLOUDFLARE_PROXIED
+              value: "false"
+            - name: SYNC_DRY_RUN
+              value: "false"
+          # CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID, ADMIN_PASSWORD
+          envFrom:
+            - secretRef:
+                name: kube-dynamic-dns
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          hostPath:
+            path: /var/lib/kube-dynamic-dns
+            type: DirectoryOrCreate
