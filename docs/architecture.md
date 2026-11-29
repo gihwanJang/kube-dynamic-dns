@@ -180,6 +180,7 @@ The project follows a hexagonal (Ports & Adapters) architecture. Dependencies al
 │   ├── test/                            # Web UI tests (unit: Vitest, e2e: Playwright)
 │   └── dist/                            # Build output (git-ignored, only .gitkeep is tracked)
 ├── test/                                # Tests (see "Testing" in development.md)
+├── .github/                             # CI workflow (workflows/ci.yml) and Dependabot settings
 ├── scripts/
 │   ├── build.sh                         # Builds the web UI and the server
 │   └── coverage.sh                      # Aggregates coverage
