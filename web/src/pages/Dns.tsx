@@ -32,7 +32,7 @@ export function DnsPage() {
         <PageHeader title="DNS 벤더" />
         <Card>
           <Empty>
-            DNS 벤더가 설정되지 않았습니다. 서버에 <code>CLOUDFLARE_API_TOKEN</code>과 <code>CLOUDFLARE_ZONE_ID</code>를 설정하세요.
+            DNS 벤더가 설정되지 않았습니다. 서버에 <code>DNS_PROVIDER</code>(cloudflare, route53, google, azure)와 벤더별 설정을 지정하세요.
           </Empty>
         </Card>
       </>
@@ -64,7 +64,7 @@ export function DnsPage() {
           </>
         }
       >
-        Cloudflare에 실제로 있는 레코드입니다. 동기화는 관리 표시(<code>{managedMarker}</code>)가 있는 레코드만 지웁니다.
+        DNS 벤더에 실제로 있는 레코드입니다. 동기화는 관리 표시(<code>{managedMarker}</code>)가 있는 레코드만 지웁니다.
       </PageHeader>
       {status.data && <SyncStatusCard status={status.data} />}
       {can('editor') && <SyncCard onApplied={reload} />}
