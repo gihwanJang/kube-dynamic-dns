@@ -4,8 +4,8 @@ import { record, target } from './fixtures'
 import { renderApp } from './render'
 import { fail, reply } from './server'
 
-describe('레코드 목록', () => {
-  it('레코드와 연결된 타겟의 상태를 보여 준다', async () => {
+describe('Records list', () => {
+  it('shows records and the health of their linked targets', async () => {
     renderApp('/records', 'viewer', {
       'GET /records': {
         items: [
@@ -20,11 +20,11 @@ describe('레코드 목록', () => {
     const cname = screen.getByRole('link', { name: 'www.example.com' }).closest('tr')!
     expect(within(cname).getByText('—')).toBeInTheDocument()
     expect(within(cname).getByText('api.example.com')).toBeInTheDocument()
-    // viewer는 만들 수 없다
+    // A viewer cannot create records
     expect(screen.queryByRole('button', { name: '새 레코드' })).not.toBeInTheDocument()
   })
 
-  it('비어 있거나 불러오지 못하면 알려 준다', async () => {
+  it('reports an empty list or a load failure', async () => {
     const { unmount } = renderApp('/records', 'viewer', { 'GET /records': { items: [] } })
     expect(await screen.findByText('레코드가 없습니다.')).toBeInTheDocument()
     unmount()
@@ -32,7 +32,7 @@ describe('레코드 목록', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('internal error')
   })
 
-  it('editor는 레코드를 만들고 상세 화면으로 이동한다', async () => {
+  it('lets an editor create a record and go to its detail page', async () => {
     const { user, server } = renderApp('/records', 'editor', {
       'GET /records': { items: [] },
       'POST /records': fail(400, 'invalid name'),
@@ -56,7 +56,7 @@ describe('레코드 목록', () => {
     expect(server.requests('POST /records')[1].body).toEqual({ name: 'mail.example.com', type: 'MX', value: '10 mx.example.com', ttl: 60 })
   })
 
-  it('새 레코드 양식을 닫을 수 있다', async () => {
+  it('can close the new record form', async () => {
     const { user } = renderApp('/records', 'editor', { 'GET /records': { items: [] } })
     await user.click(await screen.findByRole('button', { name: '새 레코드' }))
     await user.click(screen.getByRole('button', { name: '닫기' }))
@@ -64,10 +64,10 @@ describe('레코드 목록', () => {
   })
 })
 
-describe('레코드 상세', () => {
+describe('Record detail', () => {
   const linked = target({ source_kind: 'k8s_node', source_id: 'node-1', serving: false, health: { status: 'unhealthy' } })
 
-  it('viewer는 읽기만 한다', async () => {
+  it('is read-only for a viewer', async () => {
     renderApp('/records/r1', 'viewer', {
       'GET /records/r1': record({ targets: [linked] }),
       'GET /targets': { items: [] },
@@ -81,19 +81,19 @@ describe('레코드 상세', () => {
     expect(screen.getByText('k8s_node · node-1')).toBeInTheDocument()
   })
 
-  it('불러오지 못하면 오류를 보여 준다', async () => {
+  it('shows an error when loading fails', async () => {
     renderApp('/records/x', 'viewer', { 'GET /records/x': fail(404, 'record not found') })
     expect(await screen.findByRole('alert')).toHaveTextContent('record not found')
     expect(screen.getByRole('heading', { name: '레코드' })).toBeInTheDocument()
   })
 
-  it('A/AAAA가 아니면 타겟 카드를 보여 주지 않는다', async () => {
+  it('hides the targets card for non-A/AAAA records', async () => {
     renderApp('/records/r1', 'editor', { 'GET /records/r1': record({ type: 'CNAME', value: 'x.example.com' }) })
     expect(await screen.findByLabelText('값')).toHaveValue('x.example.com')
     expect(screen.queryByRole('heading', { name: /^타겟 \(/ })).not.toBeInTheDocument()
   })
 
-  it('editor는 설정을 저장한다', async () => {
+  it('lets an editor save the settings', async () => {
     const { user, server } = renderApp('/records/r1', 'editor', {
       'GET /records/r1': record(),
       'GET /targets': { items: [] },
@@ -117,7 +117,7 @@ describe('레코드 상세', () => {
     expect(screen.getByPlaceholderText(/새 IPv6/)).toBeInTheDocument()
   })
 
-  it('확인을 받은 뒤에만 삭제하고 목록으로 돌아간다', async () => {
+  it('deletes only after confirmation and returns to the list', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
     const { user, server } = renderApp('/records/r1', 'editor', {
       'GET /records/r1': record(),
@@ -135,7 +135,7 @@ describe('레코드 상세', () => {
     expect(confirm).toHaveBeenCalledTimes(3)
   })
 
-  it('타겟을 연결·해제하고 새 IP를 추가한다', async () => {
+  it('links and unlinks targets and adds a new IP', async () => {
     const v4 = target({ id: 't2', ip: '203.0.113.20' })
     const v6 = target({ id: 't3', ip: '2001:db8::1' })
     const { user, server } = renderApp('/records/r1', 'editor', {
@@ -149,7 +149,7 @@ describe('레코드 상세', () => {
     expect(await screen.findByText('타겟 (1)')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '203.0.113.10' })).toHaveAttribute('href', '/targets/t1')
 
-    // 후보에는 연결되지 않은 IPv4만 나온다
+    // Only unlinked IPv4 targets are offered as candidates
     await screen.findByRole('option', { name: '203.0.113.20 (healthy)' })
     const select = screen.getByRole('combobox', { name: '' })
     const options = within(select).getAllByRole('option').map((o) => o.textContent)
@@ -175,7 +175,7 @@ describe('레코드 상세', () => {
     expect(screen.getByPlaceholderText(/새 IPv4/)).toHaveValue('')
   })
 
-  it('연결된 타겟이 없으면 안내를 보여 준다', async () => {
+  it('explains when no targets are linked', async () => {
     renderApp('/records/r1', 'editor', {
       'GET /records/r1': record({ type: 'AAAA' }),
       'GET /targets': { items: [target(), target({ id: 't3', ip: '2001:db8::1' })] },
@@ -183,5 +183,21 @@ describe('레코드 상세', () => {
     expect(await screen.findByText(/연결된 타겟이 없습니다/)).toBeInTheDocument()
     expect(await screen.findByRole('option', { name: '2001:db8::1 (healthy)' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: /203\.0\.113\.10/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('Records in English', () => {
+  it('renders the list and detail pages with English text', async () => {
+    const en = { 'GET /config': { default_locale: 'en', locales: ['en', 'ko'] } }
+    const { unmount } = renderApp('/records', 'editor', { ...en, 'GET /records': { items: [] } })
+    expect(await screen.findByRole('heading', { name: 'Records' })).toBeInTheDocument()
+    expect(await screen.findByText('No records yet.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New record' })).toBeInTheDocument()
+    unmount()
+
+    renderApp('/records/r1', 'editor', { ...en, 'GET /records/r1': record(), 'GET /targets': { items: [] } })
+    expect(await screen.findByText('Targets (0)')).toBeInTheDocument()
+    expect(screen.getByLabelText('TTL (seconds)')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('New IPv4 (e.g. 203.0.113.10)')).toBeInTheDocument()
   })
 })

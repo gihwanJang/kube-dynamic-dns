@@ -1,41 +1,41 @@
-// Package domain은 kube-dynamic-dns의 핵심 도메인 모델을 정의한다.
+// Package domain defines the core domain model of kube-dynamic-dns.
 //
-// 이 패키지는 특정 DNS 벤더, 저장소, 웹 프레임워크에 의존하지 않는다.
-// 다른 계층(port, app, adapter)이 이 패키지에 의존하며, 그 반대 방향의 의존은 없다.
+// This package does not depend on any particular DNS provider, storage, or web framework.
+// The other layers (port, app, adapter) depend on this package, never the other way around.
 //
-// # 엔티티
+// # Entities
 //
-//   - Record: DNS 레코드 (Name, Type, Value, TTL). 하나의 Record는 여러 Target을 가진다.
-//   - Target: DNS 레코드가 가리킬 수 있는 단일 공인 IP. IP는 전역에서 유일하며
-//     Record에 종속되지 않고 여러 Record에서 공유된다.
+//   - Record: a DNS record (Name, Type, Value, TTL). A Record has multiple Targets.
+//   - Target: a single public IP a DNS record can point to. IPs are globally unique,
+//     not owned by any Record, and shared across Records.
 //
-// Record와 Target은 N:M 관계이며, 연결 관계는 저장소 계층(record_targets)에서 관리한다.
+// Record and Target have an N:M relationship; the links are managed by the storage layer (record_targets).
 //
-// # 헬스체크
+// # Health checks
 //
-//   - HealthCheck: Target을 어떻게 검사할지에 대한 명세 (http, https, tcp, grpc)
-//   - Health: Target의 최근 검사 상태 (unknown, healthy, unhealthy)
+//   - HealthCheck: the spec for how to check a Target (http, https, tcp, grpc)
+//   - Health: the Target's latest check status (unknown, healthy, unhealthy)
 //
-// 검사 방식의 실제 구현은 port.HealthChecker 어댑터가 담당한다.
-// Target.IsServing은 unhealthy만 제외하며, Record.ServingTargets로 DNS에 넣을 IP를 고른다.
+// The actual check implementations are provided by port.HealthChecker adapters.
+// Target.IsServing excludes only unhealthy targets, and Record.ServingTargets selects the IPs to put in DNS.
 //
-// # 사용자와 권한
+// # Users and roles
 //
-//   - User: 웹 UI·API 사용자. 비밀번호는 해시(PasswordHash)로만 보관한다.
-//   - Role: admin > editor > viewer. Role.Allows로 상위 역할이 하위 권한을 포함하는지 판단한다.
-//   - Session: 웹 로그인 세션 (토큰 해시, CSRF 토큰, 만료 시각)
-//   - APIToken: 사용자가 발급한 API 토큰 (토큰 해시, 만료 시각). 발급한 사용자의 역할로 동작한다.
+//   - User: a web UI/API user. Passwords are stored only as hashes (PasswordHash).
+//   - Role: admin > editor > viewer. Role.Allows decides whether a higher role includes a lower role's permissions.
+//   - Session: a web login session (token hash, CSRF token, expiry time)
+//   - APIToken: an API token issued by a user (token hash, expiry time). It acts with the issuing user's role.
 //
-// # 값 타입
+// # Value types
 //
 //   - RecordType: A, AAAA, CNAME, MX, TXT, SRV, NS, PTR
-//   - SourceKind: Target IP의 출처 (k8s_node, load_balancer, external)
+//   - SourceKind: origin of a Target IP (k8s_node, load_balancer, external)
 //   - HealthCheckKind: http, https, tcp, grpc
 //   - HealthStatus: unknown, healthy, unhealthy
 //
-// # 예시
+// # Example
 //
-// Istio Gateway가 떠 있는 두 K8s 노드를 api.example.com A 레코드로 노출하는 경우:
+// Exposing two K8s nodes running an Istio Gateway as an api.example.com A record:
 //
 //	rec := domain.NewRecord("api.example.com", domain.RecordTypeA, "", 300)
 //	rec.Targets = append(rec.Targets,

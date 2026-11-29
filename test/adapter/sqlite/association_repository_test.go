@@ -26,7 +26,7 @@ func TestAssociation(t *testing.T) {
 	testutil.NoErr(t, targets.Create(ctx, t2))
 
 	testutil.NoErr(t, assoc.Link(ctx, rec.ID, t1.ID))
-	testutil.NoErr(t, assoc.Link(ctx, rec.ID, t1.ID)) // 중복 연결은 무시
+	testutil.NoErr(t, assoc.Link(ctx, rec.ID, t1.ID)) // duplicate links are ignored
 
 	ids, err := assoc.ListTargetsByRecord(ctx, rec.ID)
 	testutil.NoErr(t, err)
@@ -71,7 +71,7 @@ func TestAssociationErrors(t *testing.T) {
 		db := testutil.OpenDB(t)
 		rec := newARecord("a.example.com", "203.0.113.10")
 		testutil.NoErr(t, sqlite.NewRecordRepository(db).Create(ctx, rec))
-		// 트리거는 삭제할 행이 있을 때만 발동한다.
+		// The trigger fires only when there are rows to delete.
 		testutil.FailOn(t, db, "DELETE", "record_targets")
 		testutil.MustErr(t, sqlite.NewAssociationRepository(db).ReplaceTargets(ctx, rec.ID, nil))
 	})
@@ -80,7 +80,7 @@ func TestAssociationErrors(t *testing.T) {
 		db := testutil.OpenDB(t)
 		rec := newARecord("a.example.com")
 		testutil.NoErr(t, sqlite.NewRecordRepository(db).Create(ctx, rec))
-		// 존재하지 않는 타겟 → 외래 키 위반
+		// nonexistent target → foreign key violation
 		testutil.MustErr(t, sqlite.NewAssociationRepository(db).ReplaceTargets(ctx, rec.ID, []uuid.UUID{uuid.New()}))
 	})
 
@@ -97,8 +97,8 @@ func TestAssociationErrors(t *testing.T) {
 	})
 }
 
-// 행을 읽는 도중 SQLite 실행 오류가 나는 경우(rows.Err) 오류를 반환해야 한다.
-// 저장소는 *sql.DB만 받으므로, 같은 이름의 뷰를 가진 별도 DB로 실행 중 오류를 재현한다.
+// An SQLite execution error while reading rows (rows.Err) must be returned.
+// The repository only accepts *sql.DB, so a separate DB with a view of the same name reproduces the mid-execution error.
 func TestAssociationRowIterationError(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "raw.db"))
 	testutil.NoErr(t, err)
@@ -109,7 +109,7 @@ func TestAssociationRowIterationError(t *testing.T) {
 		`CREATE TABLE raw (record_id TEXT, target_id TEXT)`,
 		`INSERT INTO raw VALUES ('`+recordID.String()+`', '`+uuid.NewString()+`')`,
 		`INSERT INTO raw VALUES ('`+recordID.String()+`', '{broken json')`,
-		// 두 번째 행을 평가할 때 json() 오류가 발생한다.
+		// json() fails when evaluating the second row.
 		`CREATE VIEW record_targets AS
 		 SELECT record_id, CASE WHEN target_id LIKE '{%' THEN json(target_id) ELSE target_id END AS target_id
 		 FROM raw`,

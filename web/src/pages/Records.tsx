@@ -2,28 +2,30 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
-import { Card, Empty, ErrorBox, Field, HealthBadge, Loading, PageHeader, formatTime } from '../components/ui'
+import { Card, Empty, ErrorBox, Field, HealthBadge, Loading, PageHeader } from '../components/ui'
 import { useAction, useResource } from '../hooks'
+import { useI18n } from '../i18n'
 import { recordTypes, type DNSRecord, type List, type RecordType } from '../types'
 
 export function RecordsPage() {
   const { can } = useAuth()
+  const { t, formatTime } = useI18n()
   const records = useResource(() => api.get<List<DNSRecord>>('/records'), [])
   const [creating, setCreating] = useState(false)
 
   return (
     <>
       <PageHeader
-        title="레코드"
+        title={t('records.title')}
         actions={
           can('editor') && (
             <button className="btn btn-primary" onClick={() => setCreating(!creating)}>
-              {creating ? '닫기' : '새 레코드'}
+              {creating ? t('records.close') : t('records.new')}
             </button>
           )
         }
       >
-        이 서비스가 관리하는 DNS 레코드입니다. A/AAAA 레코드는 연결된 타겟 중 비정상이 아닌 IP로 DNS 벤더에 동기화됩니다.
+        {t('records.intro')}
       </PageHeader>
       {creating && <NewRecordForm />}
       <ErrorBox error={records.error} />
@@ -31,16 +33,16 @@ export function RecordsPage() {
       {records.data && (
         <Card>
           {records.data.items.length === 0 ? (
-            <Empty>레코드가 없습니다.</Empty>
+            <Empty>{t('records.empty')}</Empty>
           ) : (
             <table>
               <thead>
                 <tr>
-                  <th>이름</th>
-                  <th>타입</th>
-                  <th>TTL</th>
-                  <th>타겟</th>
-                  <th>수정</th>
+                  <th>{t('records.col.name')}</th>
+                  <th>{t('records.col.type')}</th>
+                  <th>{t('records.col.ttl')}</th>
+                  <th>{t('records.col.targets')}</th>
+                  <th>{t('records.col.updated')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -59,10 +61,10 @@ export function RecordsPage() {
                     <td>
                       <div className="chips">
                         {r.targets.length === 0 && <span className="muted">—</span>}
-                        {r.targets.map((t) => (
-                          <Link key={t.id} to={`/targets/${t.id}`} className="chip">
-                            <code>{t.ip}</code>
-                            <HealthBadge health={t.health} />
+                        {r.targets.map((tg) => (
+                          <Link key={tg.id} to={`/targets/${tg.id}`} className="chip">
+                            <code>{tg.ip}</code>
+                            <HealthBadge health={tg.health} />
                           </Link>
                         ))}
                       </div>
@@ -81,6 +83,7 @@ export function RecordsPage() {
 
 function NewRecordForm() {
   const navigate = useNavigate()
+  const { t } = useI18n()
   const [name, setName] = useState('')
   const [type, setType] = useState<RecordType>('A')
   const [value, setValue] = useState('')
@@ -96,28 +99,28 @@ function NewRecordForm() {
   }
 
   return (
-    <Card title="새 레코드">
+    <Card title={t('records.new')}>
       <form className="form-grid" onSubmit={submit}>
         <ErrorBox error={error} />
-        <Field label="이름">
+        <Field label={t('records.field.name')}>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="api.example.com" required />
         </Field>
-        <Field label="타입">
+        <Field label={t('records.field.type')}>
           <select value={type} onChange={(e) => setType(e.target.value as RecordType)}>
-            {recordTypes.map((t) => (
-              <option key={t}>{t}</option>
+            {recordTypes.map((rt) => (
+              <option key={rt}>{rt}</option>
             ))}
           </select>
         </Field>
-        <Field label="값" hint="CNAME 대상 등 타입별 부가 정보 (A/AAAA는 비움)">
+        <Field label={t('records.field.value')} hint={t('records.field.valueHint')}>
           <input value={value} onChange={(e) => setValue(e.target.value)} />
         </Field>
-        <Field label="TTL (초)">
+        <Field label={t('records.field.ttl')}>
           <input type="number" min={1} value={ttl} onChange={(e) => setTtl(Number(e.target.value))} required />
         </Field>
         <div className="form-actions">
           <button className="btn btn-primary" disabled={busy}>
-            만들기
+            {t('common.create')}
           </button>
         </div>
       </form>

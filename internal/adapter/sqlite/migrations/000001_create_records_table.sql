@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS records (
 
 CREATE INDEX IF NOT EXISTS idx_records_name_type ON records(name, type);
 
--- targets는 IP 정보만 저장하는 순수 엔티티 테이블이다.
+-- targets is a plain entity table that stores only IP information.
 CREATE TABLE IF NOT EXISTS targets (
     id           TEXT    NOT NULL PRIMARY KEY,
     ip           TEXT    NOT NULL,
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS targets (
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_targets_ip ON targets(ip);
 
--- record_targets는 records와 targets 간의 N:M 연관 테이블이다.
+-- record_targets is the N:M association table between records and targets.
 CREATE TABLE IF NOT EXISTS record_targets (
     id           TEXT    NOT NULL PRIMARY KEY,
     record_id    TEXT    NOT NULL,

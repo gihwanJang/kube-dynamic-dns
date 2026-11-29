@@ -12,21 +12,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// metricsContentType은 Prometheus 텍스트 노출 형식이다.
+// metricsContentType is the Prometheus text exposition format.
 const metricsContentType = "text/plain; version=0.0.4; charset=utf-8"
 
-// healthStatuses는 타겟 수를 상태별로 낼 때의 순서이다 (0인 상태도 항상 내보낸다).
+// healthStatuses is the order used when reporting target counts by status (statuses with zero are always reported).
 var healthStatuses = []domain.HealthStatus{domain.HealthHealthy, domain.HealthUnhealthy, domain.HealthUnknown}
 
-// metricsWriter는 Prometheus 텍스트 형식을 만든다.
+// metricsWriter builds the Prometheus text format.
 type metricsWriter struct{ b strings.Builder }
 
-// family는 메트릭 하나의 HELP·TYPE 줄을 쓴다.
+// family writes the HELP and TYPE lines of a metric.
 func (w *metricsWriter) family(name, typ, help string) {
 	fmt.Fprintf(&w.b, "# HELP %s %s\n# TYPE %s %s\n", name, help, name, typ)
 }
 
-// sample은 값 한 줄을 쓴다. labels는 이름·값 쌍이다.
+// sample writes one value line. labels are name/value pairs.
 func (w *metricsWriter) sample(name string, value float64, labels ...string) {
 	w.b.WriteString(name)
 	for i := 0; i+1 < len(labels); i += 2 {
@@ -49,7 +49,7 @@ func boolValue(b bool) float64 {
 	return 0
 }
 
-// unixSeconds는 시각을 Unix 초로 바꾼다. zero(아직 없음)면 0이다.
+// unixSeconds converts a time to Unix seconds. Zero (not yet set) yields 0.
 func unixSeconds(t time.Time) float64 {
 	if t.IsZero() {
 		return 0
@@ -57,7 +57,7 @@ func unixSeconds(t time.Time) float64 {
 	return float64(t.UnixNano()) / float64(time.Second)
 }
 
-// metrics는 타겟 헬스와 DNS 동기화 현황을 Prometheus 형식으로 반환한다 (인증 없음).
+// metrics returns target health and DNS sync status in Prometheus format (no auth).
 func (h *AppHandler) metrics(c *gin.Context) {
 	targets, err := h.s.Targets.List(c.Request.Context())
 	if err != nil {

@@ -1,6 +1,6 @@
 package domain
 
-// RecordType은 DNS 레코드 타입을 나타낸다.
+// RecordType is a DNS record type.
 type RecordType string
 
 const (
@@ -14,7 +14,7 @@ const (
 	RecordTypePTR   RecordType = "PTR"
 )
 
-// IsValid는 지원하는 레코드 타입인지 확인한다.
+// IsValid reports whether the record type is supported.
 func (t RecordType) IsValid() bool {
 	switch t {
 	case RecordTypeA, RecordTypeAAAA, RecordTypeCNAME, RecordTypeMX,
@@ -24,8 +24,8 @@ func (t RecordType) IsValid() bool {
 	return false
 }
 
-// UsesTargets는 이 타입의 레코드가 Target(IP)으로 값을 표현하는지 여부이다.
-// A/AAAA만 Target을 가지며, 나머지 타입은 Value를 사용한다.
+// UsesTargets reports whether records of this type express their value as Targets (IPs).
+// Only A/AAAA have Targets; other types use Value.
 func (t RecordType) UsesTargets() bool {
 	return t == RecordTypeA || t == RecordTypeAAAA
 }

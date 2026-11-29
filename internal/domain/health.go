@@ -7,19 +7,19 @@ import (
 	"time"
 )
 
-// HealthCheckKind는 Target의 상태를 확인하는 방식이다.
-// 방식별 실제 구현은 port.HealthChecker를 구현한 어댑터가 담당하며,
-// 새 방식은 Kind를 추가하고 어댑터를 등록하는 것으로 확장한다.
+// HealthCheckKind is the method used to check a Target's status.
+// Each method is implemented by an adapter that implements port.HealthChecker,
+// and new methods are added by adding a Kind and registering an adapter.
 type HealthCheckKind string
 
 const (
-	HealthCheckHTTP  HealthCheckKind = "http"  // HTTP 요청 응답 코드로 판단
-	HealthCheckHTTPS HealthCheckKind = "https" // HTTPS 요청 응답 코드로 판단
-	HealthCheckTCP   HealthCheckKind = "tcp"   // TCP 연결 성공 여부로 판단
+	HealthCheckHTTP  HealthCheckKind = "http"  // Judged by the HTTP response status code
+	HealthCheckHTTPS HealthCheckKind = "https" // Judged by the HTTPS response status code
+	HealthCheckTCP   HealthCheckKind = "tcp"   // Judged by whether a TCP connection succeeds
 	HealthCheckGRPC  HealthCheckKind = "grpc"  // gRPC Health Checking Protocol(grpc.health.v1)
 )
 
-// IsValid는 지원하는 방식인지 확인한다.
+// IsValid reports whether the kind is supported.
 func (k HealthCheckKind) IsValid() bool {
 	switch k {
 	case HealthCheckHTTP, HealthCheckHTTPS, HealthCheckTCP, HealthCheckGRPC:
@@ -32,36 +32,36 @@ func (k HealthCheckKind) isHTTP() bool {
 	return k == HealthCheckHTTP || k == HealthCheckHTTPS
 }
 
-// DefaultHealthCheckTimeout은 HealthCheck.Timeout이 0일 때 사용하는 제한 시간이다.
+// DefaultHealthCheckTimeout is the timeout used when HealthCheck.Timeout is 0.
 const DefaultHealthCheckTimeout = 5 * time.Second
 
-// HealthCheck는 Target을 어떻게 검사할지 나타내는 명세이다.
-// 방식(Kind)에 따라 사용하는 필드가 다르다.
+// HealthCheck is the spec for how to check a Target.
+// Which fields are used depends on the Kind.
 type HealthCheck struct {
 	Kind HealthCheckKind `json:"kind"`
-	Port int             `json:"port"` // 검사 대상 포트 (Target IP와 조합)
+	Port int             `json:"port"` // Port to check (combined with the Target IP)
 
-	// http/https: 요청 경로 (기본 "/")
+	// http/https: request path (default "/")
 	Path string `json:"path,omitempty"`
-	// http/https: 기대 응답 코드 (0이면 200–399를 정상으로 본다)
+	// http/https: expected status code (0 means 200–399 is healthy)
 	ExpectedStatus int `json:"expected_status,omitempty"`
-	// http/https: Host 헤더·TLS SNI, grpc: :authority·TLS SNI.
-	// Istio Gateway처럼 Host 기반 라우팅을 하는 대상에 필요하다.
+	// http/https: Host header and TLS SNI; grpc: :authority and TLS SNI.
+	// Needed for targets that route by Host, such as an Istio Gateway.
 	Host string `json:"host,omitempty"`
 
-	// grpc: 검사할 서비스 이름 ("" = 서버 전체)
+	// grpc: service name to check ("" = the whole server)
 	Service string `json:"service,omitempty"`
-	// grpc: TLS 사용 여부 (https는 항상 TLS)
+	// grpc: whether to use TLS (https always uses TLS)
 	TLS bool `json:"tls,omitempty"`
 
-	// https/grpc(TLS): 인증서 검증 생략. IP로 접속하므로 Host 없이 검증하면 대부분 실패한다.
+	// https/grpc (TLS): skip certificate verification. Since the connection is made by IP, verification without Host usually fails.
 	InsecureSkipVerify bool `json:"insecure_skip_verify,omitempty"`
 
-	// 제한 시간 (나노초, 0이면 DefaultHealthCheckTimeout)
+	// Timeout (nanoseconds; 0 means DefaultHealthCheckTimeout)
 	Timeout time.Duration `json:"timeout,omitempty"`
 }
 
-// Validate는 명세가 유효한지 확인한다.
+// Validate checks that the spec is valid.
 func (h *HealthCheck) Validate() error {
 	if !h.Kind.IsValid() {
 		return fmt.Errorf("unsupported health check kind %q", h.Kind)
@@ -87,7 +87,7 @@ func (h *HealthCheck) Validate() error {
 	return nil
 }
 
-// EffectiveTimeout은 실제 적용할 제한 시간이다.
+// EffectiveTimeout returns the timeout actually applied.
 func (h *HealthCheck) EffectiveTimeout() time.Duration {
 	if h.Timeout == 0 {
 		return DefaultHealthCheckTimeout
@@ -95,18 +95,18 @@ func (h *HealthCheck) EffectiveTimeout() time.Duration {
 	return h.Timeout
 }
 
-// HealthStatus는 Target의 최근 검사 결과이다.
+// HealthStatus is the result of a Target's latest check.
 type HealthStatus string
 
 const (
-	HealthUnknown   HealthStatus = "unknown"   // 아직 검사하지 않았거나 검사 설정이 없음
-	HealthHealthy   HealthStatus = "healthy"   // 최근 검사 성공
-	HealthUnhealthy HealthStatus = "unhealthy" // 최근 검사 실패
+	HealthUnknown   HealthStatus = "unknown"   // Not yet checked, or no health check configured
+	HealthHealthy   HealthStatus = "healthy"   // Latest check succeeded
+	HealthUnhealthy HealthStatus = "unhealthy" // Latest check failed
 )
 
-// Health는 Target의 최근 검사 상태이다.
+// Health is a Target's latest check status.
 type Health struct {
 	Status    HealthStatus `json:"status"`
 	CheckedAt time.Time    `json:"checked_at,omitzero"`
-	Message   string       `json:"message,omitempty"` // 실패 사유
+	Message   string       `json:"message,omitempty"` // Failure reason
 }

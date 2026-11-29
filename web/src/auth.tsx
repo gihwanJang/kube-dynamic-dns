@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, ApiError, setCsrfToken, setUnauthorizedHandler } from './api'
+import type { Locale } from './i18n/locale'
 import type { Role, Session, User } from './types'
 
 const rank: Record<Role, number> = { viewer: 1, editor: 2, admin: 3 }
@@ -9,8 +10,10 @@ interface AuthState {
   loading: boolean
   login: (username: string, password: string) => Promise<void>
   logout: () => Promise<void>
-  /** 현재 사용자가 role 이상인지 */
+  /** can reports whether the current user has role or a higher one. */
   can: (role: Role) => boolean
+  /** saveLocale stores the signed-in user's UI language in their account. */
+  saveLocale: (locale: Locale) => Promise<void>
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -42,11 +45,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       login: async (username, password) => apply(await api.post<Session>('/auth/login', { username, password })),
       logout: async () => {
-        // 서버 쪽 세션이 이미 끊겼어도(만료, 네트워크 오류) 화면은 로그아웃 상태로 돌린다
+        // Show the logged-out state even if the server-side session is already gone (expired, network error).
         await api.post('/auth/logout').catch(() => {})
         apply(null)
       },
       can: (role) => user !== null && rank[user.role] >= rank[role],
+      saveLocale: async (locale) => {
+        // Switch immediately; if saving fails the choice still applies in this browser.
+        setUser((u) => u && { ...u, locale })
+        await api.put<User>('/auth/locale', { locale }).catch((err) => console.error(err))
+      },
     }),
     [user, loading, apply],
   )

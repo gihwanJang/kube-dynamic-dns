@@ -8,25 +8,25 @@ import (
 	"github.com/google/uuid"
 )
 
-// Record는 벤더에 종속되지 않는 순수 DNS 레코드 엔티티이다.
-// 하나의 Record는 여러 Target(IP)을 가질 수 있으며,
-// Target은 다른 Record와 공유될 수 있다 (N:M 관계).
+// Record is a provider-agnostic DNS record entity.
+// A Record can have multiple Targets (IPs),
+// and a Target can be shared with other Records (N:M relationship).
 type Record struct {
 	ID        uuid.UUID  `json:"id"`
-	Name      string     `json:"name"`  // 예: api.example.com
-	Type      RecordType `json:"type"`  // A, CNAME, AAAA 등
-	Value     string     `json:"value"` // CNAME 대상, MX 우선순위 등 타입별 부가 정보
-	TTL       int        `json:"ttl"`   // 초 단위, 기본 300
+	Name      string     `json:"name"`  // e.g. api.example.com
+	Type      RecordType `json:"type"`  // A, CNAME, AAAA, etc.
+	Value     string     `json:"value"` // Type-specific extra data, such as a CNAME target or MX priority
+	TTL       int        `json:"ttl"`   // In seconds, default 300
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 	Targets   []Target   `json:"targets,omitempty"`
 }
 
-// Validate는 Record와 소속 Target들이 유효한지 확인한다.
+// Validate checks that the Record and its Targets are valid.
 //
-// 규칙:
-//   - Name 필수, Type은 지원하는 타입, TTL > 0
-//   - 각 Target은 Target.Validate와 CheckTarget을 통과해야 한다
+// Rules:
+//   - Name is required, Type must be supported, TTL > 0
+//   - Each Target must pass Target.Validate and CheckTarget
 func (r *Record) Validate() error {
 	if r.Name == "" {
 		return errors.New("record name is required")
@@ -52,11 +52,11 @@ func (r *Record) Validate() error {
 	return nil
 }
 
-// CheckTarget은 이 레코드가 target을 가질 수 있는지 확인한다.
+// CheckTarget reports whether this record can hold target.
 //
-// 규칙:
-//   - Target은 A/AAAA 레코드만 가질 수 있다
-//   - A 레코드의 Target은 IPv4, AAAA 레코드의 Target은 IPv6여야 한다
+// Rules:
+//   - Only A/AAAA records can have Targets
+//   - A record Targets must be IPv4, and AAAA record Targets must be IPv6
 func (r *Record) CheckTarget(t *Target) error {
 	if !r.Type.UsesTargets() {
 		return fmt.Errorf("record type %s cannot have targets", r.Type)
@@ -74,7 +74,7 @@ func (r *Record) CheckTarget(t *Target) error {
 	return nil
 }
 
-// ServingTargets는 DNS 응답에 포함할 Target들(Target.IsServing)을 반환한다.
+// ServingTargets returns the Targets to include in DNS responses (Target.IsServing).
 func (r *Record) ServingTargets() []Target {
 	var out []Target
 	for _, t := range r.Targets {
@@ -85,7 +85,7 @@ func (r *Record) ServingTargets() []Target {
 	return out
 }
 
-// NewRecord는 새 Record 인스턴스를 생성한다.
+// NewRecord creates a new Record instance.
 func NewRecord(name string, recordType RecordType, value string, ttl int) *Record {
 	now := time.Now().UTC()
 	return &Record{

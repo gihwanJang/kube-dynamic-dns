@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { api, query } from '../api'
-import { Card, Empty, ErrorBox, Field, Loading, PageHeader, formatTime } from '../components/ui'
+import { Card, Empty, ErrorBox, Field, Loading, PageHeader } from '../components/ui'
 import { useResource } from '../hooks'
+import { useI18n } from '../i18n'
 import { eventKinds, type Event, type List } from '../types'
 
 export function HistoryPage() {
+  const { t, formatTime } = useI18n()
   const [kind, setKind] = useState('')
   const [actor, setActor] = useState('')
   const [subject, setSubject] = useState('')
@@ -16,26 +18,41 @@ export function HistoryPage() {
 
   return (
     <>
-      <PageHeader title="이력" actions={<button className="btn" onClick={events.reload}>새로고침</button>}>
-        레코드·타겟·헬스 상태·DNS 동기화·사용자 변경 기록입니다. 작업자가 비어 있으면 주기 작업이 한 일입니다.
+      <PageHeader
+        title={t('history.title')}
+        actions={
+          <button className="btn" onClick={events.reload}>
+            {t('common.refresh')}
+          </button>
+        }
+      >
+        {t('history.intro')}
       </PageHeader>
       <Card>
         <div className="filters">
-          <Field label="종류">
+          <Field label={t('history.filter.kind')}>
             <select value={kind} onChange={(e) => setKind(e.target.value)}>
-              <option value="">전체</option>
+              <option value="">{t('common.all')}</option>
               {eventKinds.map((k) => (
                 <option key={k}>{k}</option>
               ))}
             </select>
           </Field>
-          <Field label="작업자">
-            <input value={actor} onChange={(e) => setActor(e.target.value.trim())} placeholder="사용자 이름" />
+          <Field label={t('history.filter.actor')}>
+            <input
+              value={actor}
+              onChange={(e) => setActor(e.target.value.trim())}
+              placeholder={t('history.filter.actorPlaceholder')}
+            />
           </Field>
-          <Field label="대상 ID">
-            <input value={subject} onChange={(e) => setSubject(e.target.value.trim())} placeholder="UUID 또는 벤더 ID" />
+          <Field label={t('history.filter.subject')}>
+            <input
+              value={subject}
+              onChange={(e) => setSubject(e.target.value.trim())}
+              placeholder={t('history.filter.subjectPlaceholder')}
+            />
           </Field>
-          <Field label="개수">
+          <Field label={t('history.filter.limit')}>
             <select value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
               {[50, 100, 500, 1000].map((n) => (
                 <option key={n}>{n}</option>
@@ -47,16 +64,16 @@ export function HistoryPage() {
         <Loading loading={events.loading && !events.data} />
         {events.data &&
           (events.data.items.length === 0 ? (
-            <Empty>이력이 없습니다.</Empty>
+            <Empty>{t('history.empty')}</Empty>
           ) : (
             <table>
               <thead>
                 <tr>
-                  <th>시각</th>
-                  <th>종류</th>
-                  <th>대상</th>
-                  <th>내용</th>
-                  <th>작업자</th>
+                  <th>{t('history.col.time')}</th>
+                  <th>{t('history.col.kind')}</th>
+                  <th>{t('history.col.subject')}</th>
+                  <th>{t('history.col.message')}</th>
+                  <th>{t('history.col.actor')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -83,7 +100,7 @@ export function HistoryPage() {
                           {actor}
                         </button>
                       ) : (
-                        <span className="muted">시스템</span>
+                        <span className="muted">{t('history.system')}</span>
                       )}
                     </td>
                   </tr>

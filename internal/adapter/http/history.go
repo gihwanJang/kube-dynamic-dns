@@ -12,13 +12,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listHistory는 이력을 최신순으로 반환한다.
+// listHistory returns history events, newest first.
 //
-//	?kind=target.health_changed  종류
-//	?subject_id=<uuid|벤더 ID>    대상
-//	?actor=<username>            작업한 사용자
-//	?since=<RFC3339>&until=<RFC3339>  기간 (since 포함, until 미포함)
-//	?limit=<n>                   기본 100, 최대 1000
+//	?kind=target.health_changed  kind
+//	?subject_id=<uuid|provider ID>  subject
+//	?actor=<username>            acting user
+//	?since=<RFC3339>&until=<RFC3339>  time range (since inclusive, until exclusive)
+//	?limit=<n>                   default 100, max 1000
 func (h *AppHandler) listHistory(c *gin.Context) {
 	filter := port.HistoryFilter{
 		Kind:      domain.EventKind(c.Query("kind")),

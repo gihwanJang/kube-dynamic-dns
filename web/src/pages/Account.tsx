@@ -1,16 +1,18 @@
 import { useState, type FormEvent } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
-import { Card, Empty, ErrorBox, Field, PageHeader, RoleBadge, formatTime } from '../components/ui'
+import { Card, Empty, ErrorBox, Field, PageHeader, RoleBadge } from '../components/ui'
 import { useAction, useResource } from '../hooks'
+import { useI18n, type MessageKey } from '../i18n'
 import type { APIToken, List } from '../types'
 
 export function AccountPage() {
-  // App은 로그인한 뒤에만 페이지를 그린다
+  const { t } = useI18n()
+  // App renders pages only after sign-in
   const user = useAuth().user!
   return (
     <>
-      <PageHeader title="내 계정">
+      <PageHeader title={t('account.title')}>
         {user.username} <RoleBadge role={user.role} />
       </PageHeader>
       <div className="stack">
@@ -26,13 +28,14 @@ function PasswordCard({ username }: { username: string }) {
   const [next, setNext] = useState('')
   const [confirmNext, setConfirmNext] = useState('')
   const [done, setDone] = useState(false)
+  const { t } = useI18n()
   const { busy, error, setError, run } = useAction()
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     setDone(false)
     if (next !== confirmNext) {
-      setError('새 비밀번호가 서로 다릅니다.')
+      setError(t('account.password.mismatch'))
       return
     }
     void run(async () => {
@@ -45,24 +48,24 @@ function PasswordCard({ username }: { username: string }) {
   }
 
   return (
-    <Card title="비밀번호 변경">
+    <Card title={t('account.password.title')}>
       <form className="form-grid" onSubmit={submit}>
         <ErrorBox error={error} />
-        {done && <div className="alert alert-ok">비밀번호를 바꿨습니다. 다른 곳의 로그인은 모두 끊겼습니다.</div>}
-        {/* 비밀번호 관리자가 어느 계정인지 알 수 있도록 */}
+        {done && <div className="alert alert-ok">{t('account.password.done')}</div>}
+        {/* So password managers know which account this is */}
         <input type="text" autoComplete="username" value={username} readOnly hidden />
-        <Field label="현재 비밀번호">
+        <Field label={t('account.password.current')}>
           <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
         </Field>
-        <Field label="새 비밀번호" hint="8자 이상">
+        <Field label={t('account.password.new')} hint={t('account.password.newHint')}>
           <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />
         </Field>
-        <Field label="새 비밀번호 확인">
+        <Field label={t('account.password.confirm')}>
           <input type="password" autoComplete="new-password" value={confirmNext} onChange={(e) => setConfirmNext(e.target.value)} required />
         </Field>
         <div className="form-actions">
           <button className="btn btn-primary" disabled={busy}>
-            변경
+            {t('account.password.submit')}
           </button>
         </div>
       </form>
@@ -70,14 +73,15 @@ function PasswordCard({ username }: { username: string }) {
   )
 }
 
-const expiries = [
-  { label: '만료 없음', value: '' },
-  { label: '30일', value: '720h' },
-  { label: '90일', value: '2160h' },
-  { label: '1년', value: '8760h' },
+const expiries: { label: MessageKey; value: string }[] = [
+  { label: 'account.tokens.expiry.never', value: '' },
+  { label: 'account.tokens.expiry.30d', value: '720h' },
+  { label: 'account.tokens.expiry.90d', value: '2160h' },
+  { label: 'account.tokens.expiry.1y', value: '8760h' },
 ]
 
 function TokensCard() {
+  const { t, formatTime } = useI18n()
   const tokens = useResource(() => api.get<List<APIToken>>('/auth/tokens'), [])
   const [name, setName] = useState('')
   const [expiresIn, setExpiresIn] = useState('2160h')
@@ -94,73 +98,75 @@ function TokensCard() {
     })
   }
 
-  const revoke = (t: APIToken) => {
-    if (!confirm(`토큰 ${t.name}을(를) 폐기할까요? 이 토큰을 쓰는 자동화는 더 이상 동작하지 않습니다.`)) return
+  const revoke = (tok: APIToken) => {
+    if (!confirm(t('account.tokens.revokeConfirm', { name: tok.name }))) return
     void run(async () => {
-      await api.del(`/auth/tokens/${t.id}`)
+      await api.del(`/auth/tokens/${tok.id}`)
       tokens.reload()
     })
   }
 
   return (
-    <Card title="API 토큰">
+    <Card title={t('account.tokens.title')}>
       <p className="muted small">
-        자동화(CI, 스크립트)에서 <code>Authorization: Bearer &lt;토큰&gt;</code>으로 API를 호출할 때 씁니다. 토큰은 내 역할로 동작합니다.
+        {t('account.tokens.introBefore')}
+        <code>{t('account.tokens.introHeader')}</code>
+        {t('account.tokens.introAfter')}
       </p>
       <ErrorBox error={error || tokens.error} />
       {secret && (
         <div className="alert alert-ok secret">
-          <div>새 토큰입니다. 지금만 볼 수 있으니 안전한 곳에 저장하세요.</div>
+          <div>{t('account.tokens.secretNotice')}</div>
           <code>{secret}</code>
           <div>
             <button className="btn btn-sm" onClick={() => void navigator.clipboard?.writeText(secret)}>
-              복사
+              {t('account.tokens.copy')}
             </button>{' '}
             <button className="btn btn-ghost btn-sm" onClick={() => setSecret('')}>
-              닫기
+              {t('account.tokens.close')}
             </button>
           </div>
         </div>
       )}
       <form className="inline-form" onSubmit={create}>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="토큰 이름 (예: github-actions)" maxLength={64} required />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('account.tokens.namePlaceholder')} maxLength={64} required />
         <select value={expiresIn} onChange={(e) => setExpiresIn(e.target.value)}>
           {expiries.map((x) => (
             <option key={x.label} value={x.value}>
-              {x.label}
+              {t(x.label)}
             </option>
           ))}
         </select>
         <button className="btn btn-primary" disabled={busy}>
-          발급
+          {t('account.tokens.issue')}
         </button>
       </form>
       {tokens.data &&
         (tokens.data.items.length === 0 ? (
-          <Empty>발급한 토큰이 없습니다.</Empty>
+          <Empty>{t('account.tokens.empty')}</Empty>
         ) : (
           <table>
             <thead>
               <tr>
-                <th>이름</th>
-                <th>토큰</th>
-                <th>마지막 사용</th>
-                <th>만료</th>
+                <th>{t('account.tokens.col.name')}</th>
+                <th>{t('account.tokens.col.token')}</th>
+                <th>{t('account.tokens.col.lastUsed')}</th>
+                <th>{t('account.tokens.col.expires')}</th>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {tokens.data.items.map((t) => (
-                <tr key={t.id}>
-                  <td className="strong">{t.name}</td>
+              {tokens.data.items.map((tok) => (
+                <tr key={tok.id}>
+                  <td className="strong">{tok.name}</td>
                   <td>
-                    <code>{t.hint}</code>
+                    <code>{tok.hint}</code>
                   </td>
-                  <td className="small muted">{formatTime(t.last_used_at)}</td>
-                  <td className="small muted">{t.expires_at ? formatTime(t.expires_at) : '없음'}</td>
+                  <td className="small muted">{formatTime(tok.last_used_at)}</td>
+                  <td className="small muted">{tok.expires_at ? formatTime(tok.expires_at) : t('common.none')}</td>
                   <td className="right">
-                    <button className="btn btn-ghost btn-sm text-danger" onClick={() => revoke(t)} disabled={busy}>
-                      폐기
+                    <button className="btn btn-ghost btn-sm text-danger" onClick={() => revoke(tok)} disabled={busy}>
+                      {t('account.tokens.revoke')}
                     </button>
                   </td>
                 </tr>

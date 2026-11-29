@@ -10,7 +10,7 @@ import (
 	"kube-dynamic-dns/internal/bootstrap"
 )
 
-// SIGINT/SIGTERM을 받으면 graceful shutdown 한다.
+// On SIGINT/SIGTERM, the server shuts down gracefully.
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := bootstrap.Run(ctx)

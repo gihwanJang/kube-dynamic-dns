@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// 개발 서버(npm run dev)는 API 요청을 Go 서버(.env.dev의 PORT=58080)로 넘긴다.
+// The dev server (npm run dev) proxies API requests to the Go server (PORT=58080 from .env.dev).
 const backend = process.env.KDD_BACKEND ?? 'http://localhost:58080'
 
 export default defineConfig({

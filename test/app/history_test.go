@@ -17,7 +17,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// historyFixture는 이력을 남기는 서비스 전체를 한 DB 위에 조립한다.
+// historyFixture assembles all history-recording services on a single DB.
 type historyFixture struct {
 	db      *sql.DB
 	history *app.HistoryService
@@ -38,7 +38,7 @@ func newHistoryFixture(t *testing.T) historyFixture {
 	}
 }
 
-// kinds는 이력 종류를 오래된 순으로 반환한다.
+// kinds returns the event kinds in order from oldest to newest.
 func (f historyFixture) kinds(t *testing.T) []domain.EventKind {
 	events, err := f.history.List(ctx, port.HistoryFilter{})
 	testutil.NoErr(t, err)
@@ -59,7 +59,7 @@ func TestHistoryOfManagementOperations(t *testing.T) {
 
 	tg := domain.NewTarget("203.0.113.10", domain.SourceKindK8sNode, "node-a")
 	testutil.NoErr(t, f.targets.Create(ctx, tg))
-	testutil.NoErr(t, f.targets.Create(ctx, domain.NewTarget("203.0.113.10", domain.SourceKindK8sNode, ""))) // 기존 IP 재사용 → 이력 없음
+	testutil.NoErr(t, f.targets.Create(ctx, domain.NewTarget("203.0.113.10", domain.SourceKindK8sNode, ""))) // reuses an existing IP → no event
 	testutil.NoErr(t, f.targets.SetHealthCheck(ctx, tg.ID, &domain.HealthCheck{Kind: domain.HealthCheckTCP, Port: 443}))
 	testutil.NoErr(t, f.targets.SetHealthCheck(ctx, tg.ID, nil))
 
@@ -80,7 +80,7 @@ func TestHistoryOfManagementOperations(t *testing.T) {
 		t.Fatalf("kinds =\n%v\nwant\n%v", got, want)
 	}
 
-	// 대상별 조회와 메시지 내용
+	// per-target lookup and message contents
 	events, err := f.history.List(ctx, port.HistoryFilter{SubjectID: tg.ID.String(), Kind: domain.EventHealthCheckChanged})
 	testutil.NoErr(t, err)
 	if len(events) != 2 || events[0].Message != "health check disabled" || !strings.Contains(events[1].Message, "tcp port=443") ||
@@ -105,7 +105,7 @@ func TestFailedOperationsLeaveNoHistory(t *testing.T) {
 	testutil.NoErr(t, f.links.Link(ctx, rec.ID, tg.ID))
 	before := len(f.kinds(t))
 
-	// 대상 없음
+	// no target
 	if err := f.records.Delete(ctx, missing); !errors.Is(err, port.ErrNotFound) {
 		t.Errorf("record delete err = %v", err)
 	}
@@ -115,8 +115,8 @@ func TestFailedOperationsLeaveNoHistory(t *testing.T) {
 	if err := f.targets.SetHealthCheck(ctx, missing, nil); !errors.Is(err, port.ErrNotFound) {
 		t.Errorf("set health check err = %v", err)
 	}
-	// 저장소 실패
-	testutil.MustErr(t, f.records.Create(ctx, rec)) // 중복 ID
+	// repository failure
+	testutil.MustErr(t, f.records.Create(ctx, rec)) // duplicate ID
 	testutil.MustErr(t, f.targets.Create(testutil.Canceled(), domain.NewTarget("203.0.113.99", domain.SourceKindExternal, "")))
 	testutil.MustErr(t, f.links.Unlink(testutil.Canceled(), rec.ID, tg.ID))
 
@@ -143,7 +143,7 @@ func TestHistoryFailureDoesNotFailOperation(t *testing.T) {
 	testutil.FailOn(t, f.db, "INSERT", "events")
 
 	rec := domain.NewRecord("api.example.com", domain.RecordTypeA, "", 300)
-	testutil.NoErr(t, f.records.Create(ctx, rec)) // 이력 저장은 실패하지만 작업은 성공
+	testutil.NoErr(t, f.records.Create(ctx, rec)) // recording the event fails but the operation succeeds
 	if _, err := f.records.Get(ctx, rec.ID); err != nil {
 		t.Fatalf("record not stored: %v", err)
 	}

@@ -1,7 +1,7 @@
-// Package cloudflare는 Cloudflare API v4로 port.DNSProvider를 구현한다.
+// Package cloudflare implements port.DNSProvider on the Cloudflare API v4.
 //
-// SDK 없이 net/http로 직접 호출한다. 하나의 Client는 하나의 Zone을 관리한다.
-// 인증은 API Token(Bearer)을 사용하며, 토큰에는 해당 Zone의 "DNS:Edit" 권한이 필요하다.
+// It calls the API directly with net/http, without an SDK. Each Client manages a single zone.
+// Authentication uses an API Token (Bearer), which needs the "DNS:Edit" permission on the zone.
 package cloudflare
 
 import (
@@ -20,25 +20,25 @@ import (
 	"kube-dynamic-dns/internal/port"
 )
 
-// DefaultBaseURL은 Cloudflare API v4 기본 주소이다.
+// DefaultBaseURL is the default Cloudflare API v4 endpoint.
 const DefaultBaseURL = "https://api.cloudflare.com/client/v4"
 
-// perPage는 목록 조회 시 페이지 크기이다.
+// perPage is the page size for list requests.
 const perPage = 100
 
-// Config는 Client 설정이다.
+// Config holds the Client settings.
 type Config struct {
-	APIToken string // "DNS:Edit" 권한이 있는 API Token
-	ZoneID   string // 관리할 Zone ID
-	BaseURL  string // 비우면 DefaultBaseURL
-	// Proxied가 true면 프록시 가능한 타입(A/AAAA/CNAME)을 Cloudflare 프록시(주황 구름)로 만든다.
-	// 프록시 레코드는 TTL이 항상 자동(1)이다.
+	APIToken string // API Token with the "DNS:Edit" permission
+	ZoneID   string // ID of the zone to manage
+	BaseURL  string // Defaults to DefaultBaseURL when empty
+	// Proxied, when true, creates proxiable types (A/AAAA/CNAME) as Cloudflare-proxied records (orange cloud).
+	// Proxied records always use automatic TTL (1).
 	Proxied bool
-	// HTTPClient를 비우면 제한 시간 30초인 기본 클라이언트를 쓴다.
+	// HTTPClient defaults to a client with a 30-second timeout when nil.
 	HTTPClient *http.Client
 }
 
-// Client는 Cloudflare DNS 레코드 API 클라이언트이다.
+// Client is a Cloudflare DNS records API client.
 type Client struct {
 	token   string
 	baseURL string
@@ -48,7 +48,7 @@ type Client struct {
 
 var _ port.DNSProvider = (*Client)(nil)
 
-// New는 Client를 생성한다.
+// New creates a Client.
 func New(cfg Config) *Client {
 	c := &Client{
 		token:   cfg.APIToken,
@@ -114,7 +114,7 @@ func (c *Client) DeleteRecord(ctx context.Context, id string) error {
 	return err
 }
 
-// apiRecord는 Cloudflare DNS 레코드 JSON 표현이다.
+// apiRecord is the JSON representation of a Cloudflare DNS record.
 type apiRecord struct {
 	ID      string `json:"id,omitempty"`
 	Name    string `json:"name"`
@@ -133,16 +133,16 @@ func (r apiRecord) toDomain() domain.ProviderRecord {
 
 func (c *Client) toAPI(r domain.ProviderRecord) apiRecord {
 	out := apiRecord{Name: r.Name, Type: string(r.Type), Content: r.Content, TTL: r.TTL, Comment: r.Comment}
-	// 프록시는 A/AAAA/CNAME만 가능하며, 다른 타입에 proxied를 보내면 API가 거부한다.
+	// Only A/AAAA/CNAME can be proxied; the API rejects proxied for other types.
 	if c.proxied && (r.Type.UsesTargets() || r.Type == domain.RecordTypeCNAME) {
 		proxied := true
 		out.Proxied = &proxied
-		out.TTL = domain.AutoTTL // 프록시 레코드는 TTL 자동
+		out.TTL = domain.AutoTTL // Proxied records use automatic TTL
 	}
 	return out
 }
 
-// envelope는 Cloudflare API 공통 응답 형식이다.
+// envelope is the common Cloudflare API response format.
 type envelope struct {
 	Success    bool            `json:"success"`
 	Errors     []apiMessage    `json:"errors"`
@@ -168,8 +168,8 @@ func (e envelope) errorText() string {
 	return strings.Join(parts, "; ")
 }
 
-// do는 API를 호출하고 응답의 result를 out에 채운다.
-// HTTP 404는 port.ErrNotFound로, success=false는 Cloudflare 오류 코드·메시지를 담은 오류로 바꾼다.
+// do calls the API and decodes the response's result into out.
+// HTTP 404 becomes port.ErrNotFound, and success=false becomes an error carrying the Cloudflare error code and message.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) (*resultInfo, error) {
 	u := c.baseURL + path
 	if len(query) > 0 {
@@ -179,7 +179,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 
 	var reader io.Reader
 	if body != nil {
-		b, _ := json.Marshal(body) // 기본 타입 필드만 있어 실패하지 않는다
+		b, _ := json.Marshal(body) // Cannot fail: only fields of basic types
 		reader = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, reader)

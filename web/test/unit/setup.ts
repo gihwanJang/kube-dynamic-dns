@@ -5,7 +5,7 @@ import { current } from './server'
 
 afterEach(() => {
   cleanup()
-  // 가짜 서버에 없는 API를 부르면 테스트를 실패시킨다 (화면에 오류만 뜨고 지나가지 않도록)
+  // Fail the test when it calls an API the fake server does not handle (instead of only showing an error on screen)
   const server = current()
-  if (server) expect(server.unhandled, '처리되지 않은 API 요청').toEqual([])
+  if (server) expect(server.unhandled, 'unhandled API requests').toEqual([])
 })

@@ -87,7 +87,7 @@ func TestAssociationServiceReplaceTargets(t *testing.T) {
 		t.Fatalf("TargetsOf len = %d, want 2", len(got))
 	}
 
-	// 하나라도 규칙 위반이면 아무것도 바뀌지 않는다.
+	// If any rule is violated, nothing changes.
 	testutil.MustErr(t, f.svc.ReplaceTargets(ctx, a.ID, []uuid.UUID{t1.ID, v6.ID}))
 	got, err = f.svc.TargetsOf(ctx, a.ID)
 	testutil.NoErr(t, err)
@@ -106,7 +106,7 @@ func TestAssociationServiceRules(t *testing.T) {
 
 	testutil.MustErr(t, f.svc.Link(ctx, a.ID, v6.ID))     // A ↔ IPv6
 	testutil.MustErr(t, f.svc.Link(ctx, aaaa.ID, v4.ID))  // AAAA ↔ IPv4
-	testutil.MustErr(t, f.svc.Link(ctx, cname.ID, v4.ID)) // CNAME은 타겟 불가
+	testutil.MustErr(t, f.svc.Link(ctx, cname.ID, v4.ID)) // a CNAME cannot have targets
 	testutil.NoErr(t, f.svc.Link(ctx, aaaa.ID, v6.ID))
 }
 
@@ -139,7 +139,7 @@ func TestAssociationServiceRecordsOfErrors(t *testing.T) {
 	t.Run("corrupt link", func(t *testing.T) {
 		f := newAssocFixture(t)
 		v4 := f.target(t, "203.0.113.10")
-		// uuid가 아닌 record_id로 연결된 행 → 연결 목록 조회 실패
+		// a row linked by a non-UUID record_id → listing links fails
 		testutil.Exec(t, f.db,
 			`INSERT INTO records VALUES ('bad', 'a', 'A', '', 300, '`+ts+`', '`+ts+`')`,
 			`INSERT INTO record_targets VALUES ('x', 'bad', '`+v4.ID.String()+`', '`+ts+`')`,
@@ -152,7 +152,7 @@ func TestAssociationServiceRecordsOfErrors(t *testing.T) {
 		f := newAssocFixture(t)
 		v4 := f.target(t, "203.0.113.10")
 		id := uuid.NewString()
-		// 연결은 정상이지만 레코드 데이터가 깨짐 → 레코드 조회 실패
+		// the link is fine but the record data is corrupted → fetching the record fails
 		testutil.Exec(t, f.db,
 			`INSERT INTO records VALUES ('`+id+`', 'a', 'A', '', 300, 'yesterday', '`+ts+`')`,
 			`INSERT INTO record_targets VALUES ('x', '`+id+`', '`+v4.ID.String()+`', '`+ts+`')`,

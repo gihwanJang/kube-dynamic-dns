@@ -15,10 +15,10 @@ import (
 
 func withoutMetrics(_ *app.Services, o *httpadapter.Options) { o.DisableMetrics = true }
 
-// scrape는 인증 없이 GET /metrics를 호출해 본문을 반환한다.
+// scrape calls GET /metrics without auth and returns the body.
 func (a *api) scrape() string {
 	a.t.Helper()
-	a.token = "" // 인증 없이 열려 있어야 한다
+	a.token = "" // must be open without auth
 	a.must(http.StatusOK, "GET", "/metrics", nil)
 	if ct := a.last.Header().Get("Content-Type"); ct != "text/plain; version=0.0.4; charset=utf-8" {
 		a.t.Fatalf("content-type = %q", ct)
@@ -41,13 +41,13 @@ func TestDNSStatusAPI(t *testing.T) {
 		"name": "api.example.com", "type": "A", "targets": []map[string]any{{"ip": "203.0.113.10"}},
 	})
 
-	// 아직 실행 전: 시각과 오류는 생략된다
+	// not run yet: timestamps and errors are omitted
 	out := a.must(http.StatusOK, "GET", "/api/v1/dns/status", nil)
 	if out["runs"] != 0.0 || out["dry_run"] != false || out["last_run_at"] != nil || out["last_success_at"] != nil || out["last_error"] != nil {
 		t.Fatalf("initial status = %v", out)
 	}
 
-	a.must(http.StatusOK, "POST", "/api/v1/dns/sync?dry_run=true", nil) // 계획은 세지 않는다
+	a.must(http.StatusOK, "POST", "/api/v1/dns/sync?dry_run=true", nil) // plans are not counted
 	a.must(http.StatusOK, "POST", "/api/v1/dns/sync", nil)
 	out = a.as(domain.RoleViewer).must(http.StatusOK, "GET", "/api/v1/dns/status", nil)
 	last := out["last_result"].(map[string]any)
@@ -59,7 +59,7 @@ func TestDNSStatusAPI(t *testing.T) {
 		t.Fatalf("last_run_at = %v", out["last_run_at"])
 	}
 
-	// 벤더 인증 실패가 현황에 남는다
+	// a provider auth failure shows up in the status
 	a.as(domain.RoleAdmin)
 	a.cf.SetToken("rotated")
 	a.must(http.StatusBadGateway, "POST", "/api/v1/dns/sync", nil)
@@ -79,17 +79,17 @@ func TestMetrics(t *testing.T) {
 	a.must(http.StatusCreated, "POST", "/api/v1/records", map[string]any{
 		"name": "api.example.com", "type": "A", "targets": []map[string]any{
 			{"ip": "203.0.113.10", "health_check": spec},
-			{"ip": "203.0.113.99", "health_check": spec}, // 가짜 checker가 실패시키는 IP
+			{"ip": "203.0.113.99", "health_check": spec}, // IP that the fake checker fails
 			{"ip": "203.0.113.20"},
 		},
 	})
 	testutil.NoErr(t, a.services.Health.CheckAll(t.Context()))
-	a.must(http.StatusOK, "POST", "/api/v1/dns/sync", nil) // create 2건
+	a.must(http.StatusOK, "POST", "/api/v1/dns/sync", nil) // 2 creates
 	a.cf.FailMethod(http.MethodPost)
 	a.must(http.StatusCreated, "POST", "/api/v1/records", map[string]any{
 		"name": "web.example.com", "type": "A", "targets": []map[string]any{{"ip": "203.0.113.30"}},
 	})
-	a.must(http.StatusBadGateway, "POST", "/api/v1/dns/sync", nil) // create 1건 실패
+	a.must(http.StatusBadGateway, "POST", "/api/v1/dns/sync", nil) // 1 create fails
 
 	body := a.scrape()
 	wantLines(t, body,

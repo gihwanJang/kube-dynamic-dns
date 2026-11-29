@@ -21,7 +21,7 @@ func (h *AppHandler) listRecords(c *gin.Context) {
 	c.JSON(http.StatusOK, items(out))
 }
 
-// createRecord는 레코드를 만든다. targets를 함께 넘기면 IP 기준으로 타겟을 만들거나 재사용해 연결한다.
+// createRecord creates a record. If targets are given, it creates or reuses targets by IP and links them.
 func (h *AppHandler) createRecord(c *gin.Context) {
 	var in recordInput
 	if !bindJSON(c, &in) {
@@ -51,7 +51,7 @@ func (h *AppHandler) getRecord(c *gin.Context) {
 	c.JSON(http.StatusOK, recordFromDomain(record))
 }
 
-// updateRecord는 이름·타입·값·TTL만 바꾼다. 타겟 연결은 /records/:id/targets로 관리한다.
+// updateRecord changes only the name, type, value, and TTL. Target links are managed via /records/:id/targets.
 func (h *AppHandler) updateRecord(c *gin.Context) {
 	id, ok := uuidParam(c, "id")
 	if !ok {
@@ -103,7 +103,7 @@ type replaceTargetsInput struct {
 	TargetIDs []uuid.UUID `json:"target_ids"`
 }
 
-// replaceRecordTargets는 레코드의 타겟 연결을 target_ids로 전체 교체하고 교체 후 타겟 목록을 반환한다.
+// replaceRecordTargets replaces all of a record's target links with target_ids and returns the resulting target list.
 func (h *AppHandler) replaceRecordTargets(c *gin.Context) {
 	id, ok := uuidParam(c, "id")
 	if !ok {
@@ -120,12 +120,12 @@ func (h *AppHandler) replaceRecordTargets(c *gin.Context) {
 	h.listRecordTargets(c)
 }
 
-// linkTarget은 레코드에 타겟을 연결한다 (멱등).
+// linkTarget links a target to a record (idempotent).
 func (h *AppHandler) linkTarget(c *gin.Context) {
 	h.withLink(c, h.s.Associations.Link)
 }
 
-// unlinkTarget은 레코드와 타겟의 연결을 해제한다 (멱등).
+// unlinkTarget unlinks a target from a record (idempotent).
 func (h *AppHandler) unlinkTarget(c *gin.Context) {
 	h.withLink(c, h.s.Associations.Unlink)
 }

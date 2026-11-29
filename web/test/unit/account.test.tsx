@@ -6,8 +6,8 @@ import { fail, reply } from './server'
 
 const noTokens = { 'GET /auth/tokens': { items: [] } }
 
-describe('비밀번호 변경', () => {
-  it('새 비밀번호 두 개가 다르면 보내지 않는다', async () => {
+describe('Change password', () => {
+  it('does not submit when the two new passwords differ', async () => {
     const { user, server } = renderApp('/account', 'editor', noTokens)
     await user.type(await screen.findByLabelText('현재 비밀번호'), 'old-password')
     await user.type(screen.getByLabelText(/^새 비밀번호8자/), 'new-password')
@@ -17,10 +17,10 @@ describe('비밀번호 변경', () => {
     expect(server.requests('PUT /auth/password')).toHaveLength(0)
   })
 
-  it('바꾸면 입력을 비우고 안내를 보여 준다', async () => {
+  it('clears the inputs and shows a notice after changing', async () => {
     const { user, server } = renderApp('/account', 'editor', { ...noTokens, 'PUT /auth/password': fail(400, 'current password is incorrect') })
     expect(await screen.findByRole('heading', { name: '내 계정' })).toBeInTheDocument()
-    // 비밀번호 관리자를 위한 숨은 사용자 이름 칸
+    // Hidden username field for password managers
     expect(document.querySelector('input[autocomplete="username"]')).toHaveValue('editor')
 
     await user.type(screen.getByLabelText('현재 비밀번호'), 'wrong')
@@ -37,8 +37,8 @@ describe('비밀번호 변경', () => {
   })
 })
 
-describe('API 토큰', () => {
-  it('토큰 목록을 보여 준다', async () => {
+describe('API tokens', () => {
+  it('lists tokens', async () => {
     renderApp('/account', 'editor', {
       'GET /auth/tokens': { items: [token(), token({ id: 'k2', name: 'cron', last_used_at: now, expires_at: now })] },
     })
@@ -48,7 +48,7 @@ describe('API 토큰', () => {
     expect(within(screen.getByText('cron').closest('tr')!).queryByText('없음')).not.toBeInTheDocument()
   })
 
-  it('토큰이 없거나 목록을 불러오지 못하면 알려 준다', async () => {
+  it('tells you when there are no tokens or the list fails to load', async () => {
     const { unmount } = renderApp('/account', 'editor', noTokens)
     expect(await screen.findByText('발급한 토큰이 없습니다.')).toBeInTheDocument()
     unmount()
@@ -56,7 +56,7 @@ describe('API 토큰', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('internal error')
   })
 
-  it('토큰을 발급하면 원문을 한 번 보여 주고 복사할 수 있다', async () => {
+  it('shows the secret once after issuing and lets you copy it', async () => {
     const { user, server } = renderApp('/account', 'editor', {
       ...noTokens,
       'POST /auth/tokens': fail(400, 'invalid expires_in'),
@@ -66,11 +66,11 @@ describe('API 토큰', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('invalid expires_in')
 
     server.on('POST /auth/tokens', reply(201, { token: token({ name: 'github-actions' }), secret: 'kdd_secret-value' }))
-    await user.selectOptions(screen.getByRole('combobox'), '만료 없음')
+    await user.selectOptions(screen.getByRole('option', { name: '만료 없음' }).closest('select')!, '만료 없음')
     await user.click(screen.getByRole('button', { name: '발급' }))
     expect(await screen.findByText('kdd_secret-value')).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/토큰 이름/)).toHaveValue('')
-    // 만료 없음이면 expires_in을 보내지 않는다
+    // With no expiry, expires_in is not sent
     expect(server.requests('POST /auth/tokens').map((r) => r.body)).toEqual([
       { name: 'github-actions', expires_in: '2160h' },
       { name: 'github-actions' },
@@ -82,7 +82,7 @@ describe('API 토큰', () => {
     expect(screen.queryByText('kdd_secret-value')).not.toBeInTheDocument()
   })
 
-  it('클립보드를 쓸 수 없는 환경에서도 복사 버튼이 오류를 내지 않는다', async () => {
+  it('copy does not fail when the clipboard is unavailable', async () => {
     const { user, server } = renderApp('/account', 'editor', {
       ...noTokens,
       'POST /auth/tokens': reply(201, { token: token(), secret: 'kdd_x' }),
@@ -95,7 +95,7 @@ describe('API 토큰', () => {
     expect(server.unhandled).toEqual([])
   })
 
-  it('확인을 받은 뒤에만 토큰을 폐기한다', async () => {
+  it('revokes a token only after confirmation', async () => {
     vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
     const { user, server } = renderApp('/account', 'editor', {
       'GET /auth/tokens': { items: [token()] },
@@ -106,5 +106,16 @@ describe('API 토큰', () => {
     server.on('GET /auth/tokens', { items: [] })
     await user.click(screen.getByRole('button', { name: '폐기' }))
     expect(await screen.findByText('발급한 토큰이 없습니다.')).toBeInTheDocument()
+  })
+})
+
+describe('Account in English', () => {
+  it('renders in English', async () => {
+    renderApp('/account', 'editor', { 'GET /config': { default_locale: 'en', locales: ['en', 'ko'] }, ...noTokens })
+    expect(await screen.findByRole('heading', { name: 'My account' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Current password')).toBeInTheDocument()
+    expect(await screen.findByText('You have not issued any tokens.')).toBeInTheDocument()
+    expect(screen.getByText('Authorization: Bearer <token>')).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Never expires' })).toBeInTheDocument()
   })
 })

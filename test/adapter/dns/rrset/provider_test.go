@@ -15,7 +15,7 @@ import (
 
 var ctx = context.Background()
 
-// memBackend는 메모리에 RRSet을 두는 가짜 Backend이다.
+// memBackend is a fake Backend that keeps RRSets in memory.
 type memBackend struct {
 	sets     []rrset.RRSet
 	applied  [][]rrset.Change
@@ -73,7 +73,7 @@ func TestCRUDWithComments(t *testing.T) {
 	second, err := p.CreateRecord(ctx, domain.ProviderRecord{Name: "api.example.com", Type: domain.RecordTypeA, Content: "203.0.113.2", TTL: 60})
 	testutil.NoErr(t, err)
 
-	// 값 두 개가 한 RRSet에, Comment는 레지스트리 TXT에 들어간다. TTL은 마지막 값으로 맞춰진다.
+	// Two values go into one RRSet and the Comment goes into the registry TXT. The TTL follows the last value.
 	s := b.set("api.example.com", domain.RecordTypeA)
 	if s == nil || s.TTL != 60 || !slices.Equal(s.Values, []string{"203.0.113.1", "203.0.113.2"}) {
 		t.Fatalf("rrset = %+v", s)
@@ -83,7 +83,7 @@ func TestCRUDWithComments(t *testing.T) {
 		t.Fatalf("registry = %+v", reg)
 	}
 
-	// 목록에는 레지스트리가 나오지 않고, 값별 Comment가 붙는다.
+	// The list hides the registry and attaches a Comment to each value.
 	all, err := p.ListRecords(ctx, port.DNSRecordFilter{})
 	testutil.NoErr(t, err)
 	if len(all) != 2 || all[0].Comment != "managed-by: kube-dynamic-dns" || all[1].Comment != "" || all[0].TTL != 60 {
@@ -96,7 +96,7 @@ func TestCRUDWithComments(t *testing.T) {
 		t.Fatalf("get = %+v", got)
 	}
 
-	// 값을 바꾸면 ID도 바뀌고, Comment는 새 값으로 옮겨진다.
+	// Changing the value changes the ID too, and the Comment moves to the new value.
 	first.Content = "203.0.113.3"
 	updated, err := p.UpdateRecord(ctx, first)
 	testutil.NoErr(t, err)
@@ -110,7 +110,7 @@ func TestCRUDWithComments(t *testing.T) {
 		t.Fatalf("registry after update = %+v", reg)
 	}
 
-	// Comment를 지우면 레지스트리 RRSet도 지운다.
+	// Clearing the Comment also deletes the registry RRSet.
 	updated.Comment = ""
 	updated, err = p.UpdateRecord(ctx, updated)
 	testutil.NoErr(t, err)
@@ -165,7 +165,7 @@ func TestFilters(t *testing.T) {
 		{Name: "api.example.com", Type: domain.RecordTypeA, TTL: 300, Values: []string{"203.0.113.1"}},
 		{Name: "api.example.com", Type: domain.RecordTypeTXT, TTL: 300, Values: []string{"hello"}},
 		{Name: "web.example.com", Type: domain.RecordTypeA, TTL: 300, Values: []string{"203.0.113.2"}},
-		{Name: "example.com", Type: "SOA", TTL: 300, Values: []string{"ns. host. 1 2 3 4 5"}}, // 지원하지 않는 타입은 숨긴다
+		{Name: "example.com", Type: "SOA", TTL: 300, Values: []string{"ns. host. 1 2 3 4 5"}}, // unsupported types are hidden
 	}}
 	p := rrset.New(b)
 
@@ -189,7 +189,7 @@ func TestFilters(t *testing.T) {
 func TestWildcardAndMalformedRegistry(t *testing.T) {
 	b := &memBackend{sets: []rrset.RRSet{
 		{Name: "*.example.com", Type: domain.RecordTypeA, TTL: 300, Values: []string{"203.0.113.1", "203.0.113.2"}},
-		// 형식이 맞지 않는 항목(공백 없음, 잘못된 % 인코딩)은 무시한다.
+		// Malformed entries (no space, invalid % encoding) are ignored.
 		{Name: "_kdd-a-wildcard.example.com", Type: domain.RecordTypeTXT, TTL: 300,
 			Values: []string{"203.0.113.1 hello", "garbage", "203.0.113.2 %zz", "203.0.113.9 stale"}},
 	}}
@@ -200,7 +200,7 @@ func TestWildcardAndMalformedRegistry(t *testing.T) {
 		t.Fatalf("list = %+v", all)
 	}
 
-	// 다시 쓰면 지금 없는 값의 항목과 깨진 항목은 정리된다.
+	// Rewriting cleans up entries for values that no longer exist and broken entries.
 	_, err = p.CreateRecord(ctx, aRecord("*.example.com", "203.0.113.3", "new"))
 	testutil.NoErr(t, err)
 	reg := b.set("_kdd-a-wildcard.example.com", domain.RecordTypeTXT)
@@ -217,7 +217,7 @@ func TestErrors(t *testing.T) {
 	other, err := p.CreateRecord(ctx, aRecord("a.example.com", "203.0.113.2", ""))
 	testutil.NoErr(t, err)
 
-	// 같은 값을 다시 만들거나, 다른 값을 이미 있는 값으로 바꾸면 ErrConflict.
+	// Re-creating the same value, or changing a value to one that already exists, yields ErrConflict.
 	if _, err := p.CreateRecord(ctx, aRecord("a.example.com", "203.0.113.1", "")); !errors.Is(err, port.ErrConflict) {
 		t.Errorf("duplicate create: err = %v", err)
 	}
@@ -226,13 +226,13 @@ func TestErrors(t *testing.T) {
 	if _, err := p.UpdateRecord(ctx, dup); !errors.Is(err, port.ErrConflict) {
 		t.Errorf("duplicate update: err = %v", err)
 	}
-	// 레지스트리 이름은 쓸 수 없다.
+	// The registry name cannot be used.
 	reserved := domain.ProviderRecord{Name: "_kdd-a.a.example.com", Type: domain.RecordTypeTXT, Content: "x", TTL: 300}
 	if _, err := p.CreateRecord(ctx, reserved); !errors.Is(err, port.ErrConflict) {
 		t.Errorf("reserved name: err = %v", err)
 	}
 
-	// 잘못된 ID, 없는 레코드는 ErrNotFound.
+	// An invalid ID or a missing record yields ErrNotFound.
 	missing := rec
 	missing.ID = "not base64!"
 	for _, id := range []string{"not base64!", "bm9uZXdsaW5l" /* "nonewline" */} {
@@ -254,7 +254,7 @@ func TestErrors(t *testing.T) {
 		t.Errorf("DeleteRecord(deleted): err = %v", err)
 	}
 
-	// Backend 오류는 그대로 전달된다.
+	// Backend errors are passed through as is.
 	b.applyErr = errors.New("apply failed")
 	if _, err := p.CreateRecord(ctx, aRecord("b.example.com", "203.0.113.5", "")); err == nil || !strings.Contains(err.Error(), "apply failed") {
 		t.Errorf("create with apply error: err = %v", err)
@@ -294,7 +294,7 @@ func TestRData(t *testing.T) {
 			t.Errorf("FromRData(%s, %q) = %q, want %q", tt.typ, tt.rdata, got, tt.content)
 		}
 	}
-	// 따옴표 없는 TXT는 그대로, \DDD 이스케이프는 바이트로 푼다. 끝의 불완전한 이스케이프는 무시한다.
+	// Unquoted TXT is kept as is and \DDD escapes are decoded to bytes. An incomplete trailing escape is ignored.
 	for in, want := range map[string]string{
 		"plain":          "plain",
 		`"a\032b" "c"`:   "a b" + "c",

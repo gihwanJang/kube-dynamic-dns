@@ -12,13 +12,13 @@ import (
 	"kube-dynamic-dns/internal/domain"
 )
 
-// HTTPChecker는 http/https 방식 검사기이다.
+// HTTPChecker checks the http/https kinds.
 //
-// GET scheme://addr:port/path 요청을 보내고, ExpectedStatus가 있으면 일치 여부로,
-// 없으면 200–399를 정상으로 판단한다. 리다이렉트는 따라가지 않는다.
+// It sends GET scheme://addr:port/path and, if ExpectedStatus is set, checks for an exact match;
+// otherwise 200–399 is healthy. Redirects are not followed.
 type HTTPChecker struct{}
 
-// NewHTTPChecker는 HTTPChecker를 생성한다.
+// NewHTTPChecker creates an HTTPChecker.
 func NewHTTPChecker() *HTTPChecker {
 	return &HTTPChecker{}
 }
@@ -40,13 +40,13 @@ func (c *HTTPChecker) Check(ctx context.Context, addr netip.Addr, spec domain.He
 	}
 	req := (&http.Request{Method: http.MethodGet, URL: u, Host: spec.Host, Header: http.Header{}}).WithContext(ctx)
 
-	// 검사마다 설정(TLS SNI 등)이 다르고 연결을 재사용할 이유가 없으므로 Transport를 새로 만든다.
+	// Each check has its own settings (TLS SNI, etc.) and there is no reason to reuse connections, so a new Transport is created.
 	client := &http.Client{
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
 			TLSClientConfig: &tls.Config{
 				ServerName:         spec.Host,
-				InsecureSkipVerify: spec.InsecureSkipVerify, //nolint:gosec // 명세에서 명시적으로 지정한 경우만
+				InsecureSkipVerify: spec.InsecureSkipVerify, //nolint:gosec // only when explicitly set in the spec
 			},
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

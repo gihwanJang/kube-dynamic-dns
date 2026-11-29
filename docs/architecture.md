@@ -170,12 +170,13 @@ The project follows a hexagonal (Ports & Adapters) architecture. Dependencies al
 │   │           ├── 000001_create_records_table.sql
 │   │           ├── 000002_add_target_health.sql
 │   │           ├── 000003_create_events_table.sql
-│   │           └── 000004_create_auth_tables.sql
+│   │           ├── 000004_create_auth_tables.sql
+│   │           └── 000005_add_user_locale.sql
 │   └── config/
 │       └── config.go                    # Loads and validates environment variables
 ├── web/                                 # Web UI (React + Vite + TypeScript)
 │   ├── embed.go                         # Embeds dist in the binary (web.Dist())
-│   ├── src/                             # api.ts (client, CSRF), auth.tsx (login state), pages/ (one per screen)
+│   ├── src/                             # api.ts (client, CSRF), auth.tsx (login state), i18n/ (locales, message tables), pages/ (one per screen)
 │   ├── test/                            # Web UI tests (unit: Vitest, e2e: Playwright)
 │   └── dist/                            # Build output (git-ignored, only .gitkeep is tracked)
 ├── test/                                # Tests (see "Testing" in development.md)

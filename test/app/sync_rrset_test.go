@@ -11,8 +11,8 @@ import (
 	"kube-dynamic-dns/test/testutil"
 )
 
-// TestSyncOnRRSetProvider는 RRSet 단위 벤더(Route 53 가짜 서버)에서도 동기화 안전 규칙이 지켜지는지 확인한다.
-// 특히 관리 표시가 값별로 저장되어, 같은 RRSet의 사람이 넣은 값을 지우지 않아야 한다.
+// TestSyncOnRRSetProvider verifies that the sync safety rules also hold for an RRSet-based provider (Route 53 fake server).
+// In particular, managed markers are stored per value, so human-added values in the same RRSet must not be deleted.
 func TestSyncOnRRSetProvider(t *testing.T) {
 	testutil.IsolateEnv(t)
 	db := testutil.OpenDB(t)
@@ -32,7 +32,7 @@ func TestSyncOnRRSetProvider(t *testing.T) {
 		return out
 	}
 
-	// 사람이 넣은 값 하나(203.0.113.9)와 원하는 값 하나(203.0.113.1)가 이미 같은 RRSet에 있다.
+	// One human-added value (203.0.113.9) and one desired value (203.0.113.1) already exist in the same RRSet.
 	r53.Seed(testutil.FakeRRSet{Name: "api.example.com.", Type: "A", TTL: 300, Values: []string{"203.0.113.1", "203.0.113.9"}})
 	f.record(t, "api.example.com", domain.RecordTypeA, 300, "203.0.113.1", "203.0.113.2")
 
@@ -47,12 +47,12 @@ func TestSyncOnRRSetProvider(t *testing.T) {
 		t.Fatalf("values = %q", got)
 	}
 
-	// 두 번째 동기화는 아무것도 바꾸지 않는다 (사람이 넣은 값도 그대로).
+	// A second sync changes nothing (human-added values stay as is too).
 	if res := f.sync(t); len(res.Changes) != 0 || len(res.Unmanaged) != 1 {
 		t.Fatalf("second sync = %+v", res)
 	}
 
-	// 관리 중인 값이 unhealthy가 되면 그 값만 빠진다.
+	// When a managed value becomes unhealthy, only that value is removed.
 	f.setHealth(t, "203.0.113.2", domain.HealthUnhealthy)
 	if got := actions(f.sync(t)); !slices.Equal(got, []string{"delete 203.0.113.2"}) {
 		t.Fatalf("unhealthy sync = %q", got)

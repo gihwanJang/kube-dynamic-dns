@@ -76,7 +76,7 @@ func TestTargetUpdateHealthCheck(t *testing.T) {
 	if got.HealthCheck == nil || *got.HealthCheck != *spec {
 		t.Fatalf("HealthCheck = %+v", got.HealthCheck)
 	}
-	// 명세가 바뀌면 상태는 초기화된다.
+	// Changing the spec resets the state.
 	if got.Health.Status != domain.HealthUnknown || !got.Health.CheckedAt.IsZero() {
 		t.Fatalf("Health = %+v, want reset to unknown", got.Health)
 	}
@@ -93,7 +93,7 @@ func TestTargetUpdateHealthCheck(t *testing.T) {
 	}
 }
 
-// 같은 IP를 다시 저장하면 기존 헬스체크 설정이 유지된다.
+// Saving the same IP again keeps the existing health check settings.
 func TestTargetUpsertKeepsHealthCheck(t *testing.T) {
 	repo := sqlite.NewTargetRepository(testutil.OpenDB(t))
 	tg := domain.NewTarget("203.0.113.10", domain.SourceKindExternal, "")

@@ -68,6 +68,7 @@ An `actor` column (username of the user who performed the action, migration 4) w
 | `password_hash` | TEXT | bcrypt |
 | `role` | TEXT | `admin` / `editor` / `viewer` |
 | `disabled` | INTEGER | If 1, the user cannot log in or use tokens |
+| `locale` | TEXT | Preferred UI language (`en`, `ko`); empty means no preference |
 | `created_at` / `updated_at` | TEXT | RFC3339 |
 
 **`sessions`**: Web login sessions (migration 4)

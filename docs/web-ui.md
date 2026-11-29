@@ -8,15 +8,29 @@ Building the React SPA in `web/` embeds `web/dist` into the Go binary, so the UI
 
 | Page | Contents |
 |---|---|
-| 로그인 (Login) | Username and password |
-| 레코드 (Records) | List (target IPs, health status), create; on the detail page, edit, delete, link/unlink targets, add new IPs |
-| 타겟 (Targets) | List (health status, failure reason, last check), create; on the detail page, configure the health check (inputs per method), run a check immediately, remove it; linked records |
-| DNS 벤더 (DNS providers) | List DNS provider records (synced vs. manual), create, edit, delete; preview and apply sync |
-| 이력 (History) | Filter by kind, actor, subject, and count |
-| 사용자 (Users) (admin) | Create, change role, disable, reset password, delete |
-| 내 계정 (My account) | Change password; issue (secret shown once) and revoke API tokens |
+| Login | Username and password; language picker |
+| Records | List (target IPs, health status), create; on the detail page, edit, delete, link/unlink targets, add new IPs |
+| Targets | List (health status, failure reason, last check), create; on the detail page, configure the health check (inputs per method), run a check immediately, remove it; linked records |
+| DNS provider | List DNS provider records (synced vs. manual), create, edit, delete; preview and apply sync |
+| History | Filter by kind, actor, subject, and count |
+| Users (admin) | Create, change role, disable, reset password, delete |
+| My account | Change password; issue (secret shown once) and revoke API tokens |
 
 Buttons that your role cannot use are hidden; the server performs the actual permission checks.
+
+### Languages
+
+The UI is available in English and Korean. The language is chosen in this order:
+
+1. The signed-in user's saved preference (set with the language picker in the sidebar; stored in the account via `PUT /api/v1/auth/locale`)
+2. The language picked on this browser before logging in (stored in `localStorage`)
+3. The server default, `DEFAULT_LOCALE` (served by `GET /api/v1/config`)
+4. The browser languages (`navigator.languages`)
+5. English
+
+API errors carry a machine-readable `code`, which the UI shows as a localized message followed by the server's English detail.
+
+To add a language, add its code to `domain.Locales` (Go), to `DEFAULT_LOCALE` validation and the `Locale` schema in `api/openapi.yaml`, and to `web/src/i18n/locale.ts`, then add a table for it in every file under `web/src/i18n/messages/` (the TypeScript compiler reports missing keys).
 
 ```bash
 # Build (output: web/dist → included in the next go build)

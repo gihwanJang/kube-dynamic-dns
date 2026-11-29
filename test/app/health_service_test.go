@@ -19,8 +19,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// fakeChecker는 port.HealthChecker 테스트 구현이다.
-// 실제 검사 방식과 무관하게 HealthService의 흐름을 검증한다.
+// fakeChecker is a test implementation of port.HealthChecker.
+// It verifies the HealthService flow independently of the actual check method.
 type fakeChecker struct {
 	fn    func(ctx context.Context, addr netip.Addr, spec domain.HealthCheck) error
 	calls atomic.Int32
@@ -31,7 +31,7 @@ func (f *fakeChecker) Check(ctx context.Context, addr netip.Addr, spec domain.He
 	return f.fn(ctx, addr, spec)
 }
 
-// healthy는 Port 1이면 실패, 그 외는 성공하는 검사기이다.
+// healthy is a checker that fails on Port 1 and succeeds otherwise.
 func portBasedChecker() *fakeChecker {
 	return &fakeChecker{fn: func(_ context.Context, _ netip.Addr, spec domain.HealthCheck) error {
 		if spec.Port == 1 {
@@ -91,7 +91,7 @@ func TestHealthServiceCheckTarget(t *testing.T) {
 		t.Fatalf("health = %+v", h)
 	}
 
-	// 등록되지 않은 방식 → unhealthy
+	// unregistered method → unhealthy
 	grpcTarget := f.target(t, "203.0.113.12", &domain.HealthCheck{Kind: domain.HealthCheckGRPC, Port: 9000})
 	h, err = svc.CheckTarget(ctx, grpcTarget.ID)
 	testutil.NoErr(t, err)
@@ -147,7 +147,7 @@ func TestHealthServiceCheckAll(t *testing.T) {
 	svc := app.NewHealthService(f.targets, port.HealthCheckers{domain.HealthCheckTCP: checker}, f.history)
 
 	var ups []*domain.Target
-	for i := range 20 { // 동시성 상한(8)보다 많이
+	for i := range 20 { // more than the concurrency limit (8)
 		ups = append(ups, f.target(t, netip.AddrFrom4([4]byte{203, 0, 113, byte(10 + i)}).String(), tcp(443)))
 	}
 	down := f.target(t, "198.51.100.1", tcp(1))
@@ -189,7 +189,7 @@ func TestHealthServiceCheckAllErrors(t *testing.T) {
 		f := newHealthFixture(t)
 		c, cancel := context.WithCancel(ctx)
 		checker := &fakeChecker{fn: func(context.Context, netip.Addr, domain.HealthCheck) error {
-			cancel() // 검사 도중 종료
+			cancel() // shut down mid-check
 			return context.Canceled
 		}}
 		svc := app.NewHealthService(f.targets, port.HealthCheckers{domain.HealthCheckTCP: checker}, f.history)
@@ -202,7 +202,7 @@ func TestHealthServiceCheckAllErrors(t *testing.T) {
 	})
 }
 
-// 헬스 상태는 매 검사가 아니라 바뀔 때만 이력에 남는다.
+// Health state is recorded in history only when it changes, not on every check.
 func TestHealthServiceRecordsTransitionsOnly(t *testing.T) {
 	f := newHealthFixture(t)
 	var fail bool

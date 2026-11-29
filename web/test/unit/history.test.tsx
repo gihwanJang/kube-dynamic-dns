@@ -4,8 +4,8 @@ import { event } from './fixtures'
 import { renderApp } from './render'
 import { fail } from './server'
 
-describe('이력', () => {
-  it('필터를 바꾸면 쿼리로 다시 조회한다', async () => {
+describe('history', () => {
+  it('reloads with the new query when filters change', async () => {
     const { user, server } = renderApp('/history', 'viewer', {
       'GET /history': {
         items: [
@@ -24,7 +24,7 @@ describe('이력', () => {
     await vi.waitFor(() => expect(last()).toBe('actor=alice&limit=100'))
     await user.click(screen.getByRole('button', { name: 'dns.deleted' }))
     await vi.waitFor(() => expect(last()).toBe('kind=dns.deleted&actor=alice&limit=100'))
-    // 대상 이름이 없으면 ID를 보여 준다
+    // Without a subject name, the ID is shown
     await user.click(screen.getByRole('button', { name: 'cf-1' }))
     await vi.waitFor(() => expect(last()).toBe('kind=dns.deleted&actor=alice&subject_id=cf-1&limit=100'))
 
@@ -40,7 +40,7 @@ describe('이력', () => {
     await vi.waitFor(() => expect(server.requests('GET /history')).toHaveLength(before + 1))
   })
 
-  it('비어 있거나 불러오지 못하면 알려 준다', async () => {
+  it('reports an empty list or a load failure', async () => {
     const { unmount } = renderApp('/history', 'viewer', { 'GET /history': { items: [] } })
     expect(await screen.findByText('이력이 없습니다.')).toBeInTheDocument()
     unmount()

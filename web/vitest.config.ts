@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
-// 컴포넌트 테스트(npm test). 브라우저 대신 jsdom에서 돌고, API는 test/unit/server.ts의 가짜 서버가 응답한다.
+// Component tests (npm test). They run in jsdom instead of a browser; the fake server in test/unit/server.ts answers API calls.
 export default defineConfig({
   plugins: [react()],
   test: {

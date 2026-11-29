@@ -25,7 +25,7 @@ func TestTargetService(t *testing.T) {
 	if got.IP != tg.IP {
 		t.Fatalf("Get = %+v", got)
 	}
-	// 표기가 달라도 정규화해서 찾는다.
+	// Lookups normalize the notation, so a different spelling still matches.
 	got, err = svc.GetByIP(ctx, "2001:DB8:0::1")
 	testutil.NoErr(t, err)
 	if got.ID != tg.ID {

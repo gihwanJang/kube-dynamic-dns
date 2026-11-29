@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
-// 실제 서버 하나를 순서대로 쓰는 시나리오이다. 앞 테스트가 만든 사용자·레코드를 뒤 테스트가 쓴다.
+// Scenarios run in order against a single real server. Later tests use users and records created by earlier ones.
+// The browser runs with locale ko-KR, so UI text assertions are in Korean on purpose.
 test.describe.configure({ mode: 'serial' })
 
 const port = Number(process.env.E2E_PORT ?? 58090)
@@ -14,7 +15,7 @@ async function login(page: Page, username: string, pw: string) {
   await expect(page.getByRole('heading', { name: '레코드' })).toBeVisible()
 }
 
-test('잘못된 비밀번호로는 로그인할 수 없다', async ({ page }) => {
+test('cannot log in with a wrong password', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('사용자 이름').fill('admin')
   await page.getByLabel('비밀번호').fill('wrong-password')
@@ -22,7 +23,7 @@ test('잘못된 비밀번호로는 로그인할 수 없다', async ({ page }) =>
   await expect(page.getByRole('alert')).toContainText('invalid username or password')
 })
 
-test('admin이 editor와 viewer를 만든다', async ({ page }) => {
+test('admin creates editor and viewer', async ({ page }) => {
   await login(page, 'admin', password.admin)
   await page.getByRole('link', { name: '사용자' }).click()
   for (const role of ['editor', 'viewer'] as const) {
@@ -33,10 +34,10 @@ test('admin이 editor와 viewer를 만든다', async ({ page }) => {
     await page.getByRole('button', { name: '만들기' }).click()
     await expect(page.getByRole('row', { name: new RegExp(`^${role}`) })).toBeVisible()
   }
-  await expect(page.getByRole('row')).toHaveCount(4) // 머리글 + admin, editor, viewer
+  await expect(page.getByRole('row')).toHaveCount(4) // header + admin, editor, viewer
 })
 
-test('editor가 레코드에 IP를 연결하고 헬스체크를 돌린다', async ({ page }) => {
+test('editor attaches an IP to a record and runs a health check', async ({ page }) => {
   await login(page, 'editor', password.editor)
   await expect(page.getByRole('link', { name: '사용자' })).toHaveCount(0)
 
@@ -45,7 +46,7 @@ test('editor가 레코드에 IP를 연결하고 헬스체크를 돌린다', asyn
   await page.getByRole('button', { name: '만들기' }).click()
   await expect(page.getByRole('heading', { name: 'app.e2e.example.com' })).toBeVisible()
 
-  // 서버 자신(127.0.0.1)을 타겟으로 추가해 헬스체크가 외부로 나가지 않게 한다
+  // Target the server itself (127.0.0.1) so the health check never leaves the machine
   await page.getByPlaceholder(/새 IPv4/).fill('127.0.0.1')
   await page.getByRole('button', { name: 'IP 추가' }).click()
   await expect(page.getByText('타겟 (1)')).toBeVisible()
@@ -58,30 +59,30 @@ test('editor가 레코드에 IP를 연결하고 헬스체크를 돌린다', asyn
   await expect(page.getByText(/검사 결과/)).toContainText('정상')
   await expect(page.getByRole('link', { name: 'app.e2e.example.com' })).toBeVisible()
 
-  // 이력에 작업자가 남는다
+  // History records the actor
   await page.getByRole('link', { name: '이력' }).click()
   await page.getByLabel('작업자').fill('editor')
   await expect(page.getByRole('button', { name: 'record.created' }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'target.health_check_changed' }).first()).toBeVisible()
 })
 
-test('viewer는 보기만 할 수 있다', async ({ page }) => {
+test('viewer has read-only access', async ({ page }) => {
   await login(page, 'viewer', password.viewer)
   await expect(page.getByRole('button', { name: '새 레코드' })).toHaveCount(0)
   await page.getByRole('link', { name: 'app.e2e.example.com' }).click()
   await expect(page.getByLabel('이름', { exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: '삭제' })).toHaveCount(0)
 
-  // 주소로 직접 들어가도 사용자 관리는 열리지 않는다
+  // User management stays closed even when navigated to directly
   await page.goto('/users')
   await expect(page.getByRole('heading', { name: '레코드' })).toBeVisible()
 
-  // DNS 벤더를 설정하지 않은 서버이다
+  // The server has no DNS vendor configured
   await page.getByRole('link', { name: 'DNS 벤더' }).click()
   await expect(page.getByText(/DNS 벤더가 설정되지 않았습니다/)).toBeVisible()
 })
 
-test('발급한 API 토큰으로 API를 부르고, 폐기하면 막힌다', async ({ page, request }) => {
+test('an issued API token calls the API and is rejected after revocation', async ({ page, request }) => {
   await login(page, 'viewer', password.viewer)
   await page.getByRole('link', { name: /viewer/ }).click()
   await page.getByPlaceholder(/토큰 이름/).fill('e2e')
@@ -93,7 +94,7 @@ test('발급한 API 토큰으로 API를 부르고, 폐기하면 막힌다', asyn
   const list = await request.get('/api/v1/records', { headers: auth })
   expect(list.status()).toBe(200)
   expect((await list.json()).items.map((r: { name: string }) => r.name)).toContain('app.e2e.example.com')
-  // viewer 토큰으로는 바꿀 수 없다
+  // A viewer token cannot make changes
   const create = await request.post('/api/v1/records', { headers: auth, data: { name: 'x.example.com', type: 'A', ttl: 60 } })
   expect(create.status()).toBe(403)
 
@@ -103,7 +104,7 @@ test('발급한 API 토큰으로 API를 부르고, 폐기하면 막힌다', asyn
   expect((await request.get('/api/v1/records', { headers: auth })).status()).toBe(401)
 })
 
-test('CSRF 토큰 없이 쿠키만으로는 상태를 바꿀 수 없다', async ({ page }) => {
+test('a cookie alone without a CSRF token cannot change state', async ({ page }) => {
   await login(page, 'editor', password.editor)
   const status = await page.evaluate(async () => {
     const res = await fetch('/api/v1/records', {
@@ -116,7 +117,7 @@ test('CSRF 토큰 없이 쿠키만으로는 상태를 바꿀 수 없다', async 
   expect(status).toBe(403)
 })
 
-test('비밀번호를 바꾸면 새 비밀번호로 로그인한다', async ({ page }) => {
+test('after changing the password, log in with the new one', async ({ page }) => {
   await login(page, 'editor', password.editor)
   await page.getByRole('link', { name: /editor/ }).click()
   await page.getByLabel('현재 비밀번호').fill(password.editor)
@@ -130,7 +131,7 @@ test('비밀번호를 바꾸면 새 비밀번호로 로그인한다', async ({ p
   await login(page, 'editor', 'editor-password-2')
 })
 
-test('admin이 사용자를 비활성화하면 그 사용자의 세션이 끊긴다', async ({ browser }) => {
+test('disabling a user ends that user\'s session', async ({ browser }) => {
   const viewer = await (await browser.newContext()).newPage()
   await login(viewer, 'viewer', password.viewer)
 
@@ -140,7 +141,7 @@ test('admin이 사용자를 비활성화하면 그 사용자의 세션이 끊긴
   await admin.getByRole('row', { name: /^viewer/ }).getByRole('button', { name: '비활성화' }).click()
   await expect(admin.getByRole('row', { name: /^viewer/ })).toContainText('비활성')
 
-  // 다음 API 호출에서 401을 받고 로그인 화면으로 돌아간다
+  // The next API call gets 401 and returns to the login screen
   await viewer.getByRole('link', { name: '타겟' }).click()
   await expect(viewer.getByRole('button', { name: '로그인' })).toBeVisible()
 })

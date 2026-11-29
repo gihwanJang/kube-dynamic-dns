@@ -50,11 +50,11 @@ func TestUserServiceCreate(t *testing.T) {
 		t.Fatalf("events = %+v", events)
 	}
 
-	broken := app.NewUserService(f.users, f.sessions, f.history, 99) // 잘못된 bcrypt 비용
+	broken := app.NewUserService(f.users, f.sessions, f.history, 99) // invalid bcrypt cost
 	if _, err := broken.Create(ctx, "carol", "long-enough", domain.RoleViewer); err == nil || errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("bad cost err = %v", err)
 	}
-	_ = app.NewUserService(f.users, f.sessions, f.history, 0) // 기본 비용
+	_ = app.NewUserService(f.users, f.sessions, f.history, 0) // default cost
 }
 
 func TestUserServiceUpdate(t *testing.T) {
@@ -74,7 +74,7 @@ func TestUserServiceUpdate(t *testing.T) {
 			t.Errorf("%s err = %v", name, err)
 		}
 	}
-	// 자기 자신 보호
+	// self-protection
 	for name, in := range map[string]app.UserUpdate{
 		"self role":    {Role: ptr(domain.RoleViewer)},
 		"self disable": {Disabled: ptr(true)},
@@ -84,14 +84,14 @@ func TestUserServiceUpdate(t *testing.T) {
 		}
 	}
 
-	// 바뀌는 게 없으면 저장하지 않는다
+	// nothing is saved when nothing changes
 	same, err := f.svc.Update(as(admin), bob.ID, app.UserUpdate{Role: ptr(domain.RoleViewer), Disabled: ptr(false)})
 	testutil.NoErr(t, err)
 	if !same.UpdatedAt.Equal(bob.UpdatedAt.Truncate(time.Second)) || len(f.events(t, domain.EventUserUpdated)) != 0 {
 		t.Fatalf("no-op update changed something: %+v", same)
 	}
 
-	// 역할 변경은 세션을 유지한다
+	// a role change keeps sessions
 	updated, err := f.svc.Update(as(admin), bob.ID, app.UserUpdate{Role: ptr(domain.RoleEditor)})
 	testutil.NoErr(t, err)
 	if updated.Role != domain.RoleEditor {
@@ -100,7 +100,7 @@ func TestUserServiceUpdate(t *testing.T) {
 	if _, err := f.sessions.Get(ctx, sha("bob-session")); err != nil {
 		t.Fatalf("session removed on role change: %v", err)
 	}
-	// 비활성화는 세션을 끊는다
+	// deactivation ends sessions
 	_, err = f.svc.Update(as(admin), bob.ID, app.UserUpdate{Disabled: ptr(true), Password: ptr("reset-password")})
 	testutil.NoErr(t, err)
 	if _, err := f.sessions.Get(ctx, sha("bob-session")); !errors.Is(err, port.ErrNotFound) {
@@ -117,10 +117,10 @@ func TestUserServiceKeepsAnAdmin(t *testing.T) {
 	a1 := f.user(t, "admin1", domain.RoleAdmin)
 	a2 := f.user(t, "admin2", domain.RoleAdmin)
 
-	// 두 명 중 하나는 강등할 수 있다
+	// one of two admins can be demoted
 	_, err := f.svc.Update(ctx, a1.ID, app.UserUpdate{Role: ptr(domain.RoleEditor)})
 	testutil.NoErr(t, err)
-	// 마지막 admin은 강등·비활성화·삭제할 수 없다 (시스템 작업이어도)
+	// the last admin cannot be demoted, deactivated, or deleted (even by a system operation)
 	for name, err := range map[string]error{
 		"demote": func() error {
 			_, err := f.svc.Update(ctx, a2.ID, app.UserUpdate{Role: ptr(domain.RoleViewer)})
@@ -133,7 +133,7 @@ func TestUserServiceKeepsAnAdmin(t *testing.T) {
 			t.Errorf("%s err = %v, want ErrInvalid", name, err)
 		}
 	}
-	// admin이 아닌 사용자는 자유롭게 지울 수 있다
+	// non-admin users can be deleted freely
 	testutil.NoErr(t, f.svc.Delete(as(a2), a1.ID))
 	if _, err := f.svc.Get(ctx, a1.ID); !errors.Is(err, port.ErrNotFound) {
 		t.Fatalf("deleted user err = %v", err)
@@ -142,7 +142,7 @@ func TestUserServiceKeepsAnAdmin(t *testing.T) {
 		t.Fatalf("events = %+v", e)
 	}
 
-	// admin 수 조회 실패
+	// counting admins fails
 	broken := app.NewUserService(failingUsers{UserRepository: f.users, countAdmins: errors.New("db down")}, f.sessions, f.history, bcrypt.MinCost)
 	testutil.MustErr(t, broken.Delete(ctx, a2.ID))
 }
@@ -186,7 +186,7 @@ func TestEnsureAdmin(t *testing.T) {
 	_, err := f.svc.EnsureAdmin(testutil.Canceled(), "admin", "long-enough")
 	testutil.MustErr(t, err)
 
-	// 비밀번호가 없으면 만들지 않는다 (경고 로그)
+	// no user is created without a password (logs a warning)
 	created, err := f.svc.EnsureAdmin(ctx, "admin", "")
 	testutil.NoErr(t, err)
 	if created {
@@ -202,7 +202,7 @@ func TestEnsureAdmin(t *testing.T) {
 	if !created || root == nil || root.Role != domain.RoleAdmin {
 		t.Fatalf("created=%t root=%+v", created, root)
 	}
-	// 사용자가 있으면 아무것도 하지 않는다
+	// does nothing when users already exist
 	created, err = f.svc.EnsureAdmin(ctx, "other", "long-enough")
 	testutil.NoErr(t, err)
 	if created {

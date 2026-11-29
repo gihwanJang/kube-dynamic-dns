@@ -24,7 +24,7 @@ type reconcileFixture struct {
 	records    port.RecordRepository
 	historyRep port.HistoryRepository
 	cf         *testutil.FakeCloudflare
-	down       *atomic.Bool // true면 203.0.113.11 검사 실패
+	down       *atomic.Bool // when true, the check for 203.0.113.11 fails
 	reconciler func(withSync bool, retention time.Duration) *app.Reconciler
 }
 
@@ -74,7 +74,7 @@ func (f reconcileFixture) published() []string {
 	return out
 }
 
-// 헬스체크 결과가 같은 주기 안에서 바로 DNS에 반영된다.
+// Health check results are applied to DNS within the same cycle.
 func TestReconcilerSyncsRightAfterHealthCheck(t *testing.T) {
 	f := newReconcileFixture(t)
 	r := f.reconciler(true, 0)
@@ -85,7 +85,7 @@ func TestReconcilerSyncsRightAfterHealthCheck(t *testing.T) {
 	}
 
 	f.down.Store(true)
-	r.RunOnce(ctx) // 한 주기 만에 빠져야 한다
+	r.RunOnce(ctx) // must be removed within a single cycle
 	if got := f.published(); !slices.Equal(got, []string{"203.0.113.10"}) {
 		t.Fatalf("after failure = %v, want unhealthy IP removed in the same cycle", got)
 	}
@@ -96,7 +96,7 @@ func TestReconcilerSyncsRightAfterHealthCheck(t *testing.T) {
 		t.Fatalf("after recovery = %v", got)
 	}
 
-	// 이력: 헬스 변화와 DNS 변경이 시간 순으로 남는다
+	// history: health changes and DNS changes are recorded in chronological order
 	events, err := app.NewHistoryService(f.historyRep).List(ctx, port.HistoryFilter{})
 	testutil.NoErr(t, err)
 	var kinds []domain.EventKind
@@ -106,9 +106,9 @@ func TestReconcilerSyncsRightAfterHealthCheck(t *testing.T) {
 		}
 	}
 	want := []domain.EventKind{
-		domain.EventHealthChanged, domain.EventHealthChanged, domain.EventDNSCreated, domain.EventDNSCreated, // 1주기
-		domain.EventHealthChanged, domain.EventDNSDeleted, // 장애
-		domain.EventHealthChanged, domain.EventDNSCreated, // 회복
+		domain.EventHealthChanged, domain.EventHealthChanged, domain.EventDNSCreated, domain.EventDNSCreated, // first cycle
+		domain.EventHealthChanged, domain.EventDNSDeleted, // outage
+		domain.EventHealthChanged, domain.EventDNSCreated, // recovery
 	}
 	if !slices.Equal(kinds, want) {
 		t.Fatalf("history =\n%v\nwant\n%v", kinds, want)
@@ -121,7 +121,7 @@ func TestReconcilerWithoutSyncAndRetention(t *testing.T) {
 	old.OccurredAt = time.Now().Add(-48 * time.Hour)
 	testutil.NoErr(t, f.historyRep.Append(ctx, old))
 
-	f.reconciler(false, 0).RunOnce(ctx) // 동기화 없음, 정리 없음
+	f.reconciler(false, 0).RunOnce(ctx) // no sync, no cleanup
 	if len(f.cf.Records()) != 0 {
 		t.Fatal("sync must not run without provider")
 	}
@@ -140,14 +140,14 @@ func TestReconcilerLogsErrorsAndContinues(t *testing.T) {
 	old := domain.NewEvent(domain.EventRecordCreated, "old", "", "")
 	old.OccurredAt = time.Now().Add(-48 * time.Hour)
 	testutil.NoErr(t, f.historyRep.Append(ctx, old))
-	testutil.FailOn(t, f.db, "DELETE", "events") // 정리 실패
+	testutil.FailOn(t, f.db, "DELETE", "events") // cleanup fails
 
 	f.reconciler(true, time.Hour).RunOnce(ctx)
 	if len(f.cf.Records()) != 2 {
 		t.Fatal("sync must still run when pruning fails")
 	}
 
-	// 모든 단계 실패(취소된 컨텍스트)도 패닉 없이 로그만 남긴다
+	// even when every step fails (canceled context), it only logs and does not panic
 	f.reconciler(true, time.Hour).RunOnce(testutil.Canceled())
 }
 
@@ -158,7 +158,7 @@ func TestReconcilerRun(t *testing.T) {
 	wg.Go(func() { f.reconciler(true, time.Hour).Run(c, 10*time.Millisecond) })
 
 	deadline := time.Now().Add(5 * time.Second)
-	for f.cf.RequestCount() < 6 { // 여러 주기 반복
+	for f.cf.RequestCount() < 6 { // repeats over several cycles
 		if time.Now().After(deadline) {
 			t.Fatal("Run did not repeat")
 		}
@@ -168,7 +168,7 @@ func TestReconcilerRun(t *testing.T) {
 	wg.Wait()
 }
 
-// dry-run 동기화와 경고(fail-open, 관리 표시 없는 레코드)도 주기 작업에서 로그로 남고 Cloudflare는 바뀌지 않는다.
+// Dry-run sync and warnings (fail-open, records without a managed marker) are also logged by the reconcile loop, and Cloudflare is left unchanged.
 func TestReconcilerDryRunWithWarnings(t *testing.T) {
 	db := testutil.OpenDB(t)
 	cf := testutil.NewFakeCloudflare(t)

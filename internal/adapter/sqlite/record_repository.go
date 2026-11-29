@@ -11,12 +11,12 @@ import (
 	"github.com/google/uuid"
 )
 
-// recordRepository는 port.RecordRepository 인터페이스를 SQLite로 구현한다.
+// recordRepository implements the port.RecordRepository interface with SQLite.
 type recordRepository struct {
 	db *sql.DB
 }
 
-// NewRecordRepository는 SQLite 기반 RecordRepository를 생성한다.
+// NewRecordRepository creates a SQLite-backed RecordRepository.
 func NewRecordRepository(db *sql.DB) port.RecordRepository {
 	return &recordRepository{db: db}
 }
@@ -71,7 +71,7 @@ func (r *recordRepository) Update(ctx context.Context, record *domain.Record) er
 			return err
 		}
 
-		// 연결 관계를 전체 교체한다.
+		// Replace all links.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM record_targets WHERE record_id = ?`, record.ID); err != nil {
 			return fmt.Errorf("unlink record targets: %w", err)
 		}
@@ -80,12 +80,12 @@ func (r *recordRepository) Update(ctx context.Context, record *domain.Record) er
 }
 
 func (r *recordRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	// record_targets는 CASCADE로 자동 삭제됨
+	// record_targets rows are removed automatically by CASCADE
 	return execOne(ctx, r.db, "delete record "+id.String(), `DELETE FROM records WHERE id = ?`, id)
 }
 
-// linkTargets는 record.Targets를 upsert하고 레코드와 연결한다.
-// upsert 후 각 Target에는 DB에 실제로 저장된 값(기존 ID 등)이 채워진다.
+// linkTargets upserts record.Targets and links them to the record.
+// After the upsert, each Target is filled with the values actually stored in the DB (existing ID, etc.).
 func linkTargets(ctx context.Context, tx *sql.Tx, record *domain.Record) error {
 	for i := range record.Targets {
 		target := &record.Targets[i]
@@ -99,7 +99,7 @@ func linkTargets(ctx context.Context, tx *sql.Tx, record *domain.Record) error {
 	return nil
 }
 
-// loadTargets는 레코드에 연결된 Target들을 조회해 record.Targets에 채운다.
+// loadTargets loads the Targets linked to the record into record.Targets.
 func loadTargets(ctx context.Context, q querier, record *domain.Record) error {
 	targets, err := queryAll(ctx, q, scanTarget,
 		`SELECT `+targetColumnsT+`

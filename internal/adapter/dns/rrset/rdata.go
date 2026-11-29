@@ -7,13 +7,13 @@ import (
 	"kube-dynamic-dns/internal/domain"
 )
 
-// maxTXTString은 TXT 문자열 하나의 최대 길이(바이트)이다. 더 긴 값은 여러 문자열로 나눈다.
+// maxTXTString is the maximum length (in bytes) of a single TXT string. Longer values are split into multiple strings.
 const maxTXTString = 255
 
-// ToRData는 domain.ProviderRecord.Content를 존 파일 형식 rdata로 바꾼다 (Route 53, Google Cloud DNS).
-//   - CNAME/NS/PTR: 대상 도메인 끝에 점을 붙인다.
-//   - MX("우선순위 호스트")/SRV("우선순위 가중치 포트 대상"): 마지막 도메인 끝에 점을 붙인다.
-//   - TXT: 따옴표로 감싸고, 255바이트보다 길면 여러 문자열로 나눈다.
+// ToRData converts domain.ProviderRecord.Content to zone-file rdata (Route 53, Google Cloud DNS).
+//   - CNAME/NS/PTR: appends a dot to the target domain.
+//   - MX ("priority host")/SRV ("priority weight port target"): appends a dot to the trailing domain.
+//   - TXT: wraps the value in quotes, splitting it into multiple strings if longer than 255 bytes.
 func ToRData(typ domain.RecordType, content string) string {
 	switch typ {
 	case domain.RecordTypeCNAME, domain.RecordTypeNS, domain.RecordTypePTR,
@@ -30,7 +30,7 @@ func ToRData(typ domain.RecordType, content string) string {
 	return content
 }
 
-// FromRData는 ToRData의 반대이다.
+// FromRData is the inverse of ToRData.
 func FromRData(typ domain.RecordType, rdata string) string {
 	switch typ {
 	case domain.RecordTypeCNAME, domain.RecordTypeNS, domain.RecordTypePTR,
@@ -42,7 +42,7 @@ func FromRData(typ domain.RecordType, rdata string) string {
 	return rdata
 }
 
-// FQDN은 끝에 점을 붙인다 (이미 있으면 그대로).
+// FQDN appends a trailing dot (unless one is already present).
 func FQDN(name string) string {
 	if strings.HasSuffix(name, ".") {
 		return name
@@ -50,7 +50,7 @@ func FQDN(name string) string {
 	return name + "."
 }
 
-// SplitTXT는 TXT 값을 255바이트 이하 문자열들로 나눈다. 빈 값은 빈 문자열 하나이다.
+// SplitTXT splits a TXT value into strings of at most 255 bytes. An empty value yields a single empty string.
 func SplitTXT(s string) []string {
 	out := []string{}
 	for len(s) > maxTXTString {
@@ -60,7 +60,7 @@ func SplitTXT(s string) []string {
 	return append(out, s)
 }
 
-// QuoteTXT는 TXT 값을 따옴표로 감싼 존 파일 문자열(들)로 바꾼다. 예: `"v=spf1 -all"`
+// QuoteTXT converts a TXT value to quoted zone-file string(s). Example: `"v=spf1 -all"`
 func QuoteTXT(s string) string {
 	parts := SplitTXT(s)
 	for i, p := range parts {
@@ -70,8 +70,8 @@ func QuoteTXT(s string) string {
 	return strings.Join(parts, " ")
 }
 
-// UnquoteTXT는 따옴표로 감싼 TXT 문자열(들)을 이어 붙인 원문으로 바꾼다.
-// \" \\ 와 \DDD(10진수 바이트) 이스케이프를 푼다. 따옴표로 시작하지 않으면 그대로 반환한다.
+// UnquoteTXT joins quoted TXT string(s) back into the raw value.
+// It decodes the \" \\ and \DDD (decimal byte) escapes. Input that does not start with a quote is returned as is.
 func UnquoteTXT(s string) string {
 	if !strings.HasPrefix(s, `"`) {
 		return s
@@ -83,7 +83,7 @@ func UnquoteTXT(s string) string {
 		switch {
 		case c == '"':
 			inQuote = !inQuote
-		case !inQuote: // 문자열 사이 공백
+		case !inQuote: // Whitespace between strings
 		case c == '\\' && i+3 < len(s) && isDigits(s[i+1:i+4]):
 			n, _ := strconv.Atoi(s[i+1 : i+4])
 			b.WriteByte(byte(n))

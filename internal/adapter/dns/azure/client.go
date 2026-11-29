@@ -1,16 +1,16 @@
-// Package azure는 Azure DNS(Azure Resource Manager REST API)로 port.DNSProvider를 구현한다.
+// Package azure implements port.DNSProvider on Azure DNS (the Azure Resource Manager REST API).
 //
-// RRSet 단위 API이므로 rrset.Provider 위에서 동작한다 (값별 ID·Comment는 rrset 패키지 설명 참고).
-// 하나의 Provider는 하나의 DNS Zone을 관리한다. REST API는 SDK 없이 net/http로 호출한다.
+// The API works on RRSets, so this package builds on rrset.Provider (see the rrset package docs for per-value IDs and Comments).
+// Each Provider manages a single DNS zone. The REST API is called with net/http, without an SDK.
 //
-// 인증은 Microsoft Entra ID 서비스 주체를 쓴다.
-//   - 클라이언트 비밀: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET
-//   - AKS Workload Identity: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_FEDERATED_TOKEN_FILE (웹훅이 주입)
+// Authentication uses a Microsoft Entra ID service principal:
+//   - Client secret: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET
+//   - AKS Workload Identity: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_FEDERATED_TOKEN_FILE (injected by the webhook)
 //
-// 필요한 권한: 해당 DNS Zone의 "DNS Zone Contributor" 역할.
+// Required permission: the "DNS Zone Contributor" role on the DNS zone.
 //
-// 주의: Azure DNS는 RRSet을 하나씩 PUT/DELETE하므로 변경이 원자적이지 않다.
-// RRSet을 다시 쓸 때 레코드 집합의 metadata(태그)는 유지되지 않는다.
+// Note: Azure DNS PUTs/DELETEs RRSets one at a time, so changes are not atomic.
+// Rewriting an RRSet does not preserve the record set's metadata (tags).
 package azure
 
 import (
@@ -36,40 +36,40 @@ import (
 )
 
 const (
-	// DefaultBaseURL은 Azure Resource Manager 기본 주소이다 (공용 클라우드).
+	// DefaultBaseURL is the default Azure Resource Manager endpoint (public cloud).
 	DefaultBaseURL = "https://management.azure.com"
-	// DefaultAuthorityHost는 Microsoft Entra ID 기본 주소이다 (공용 클라우드).
+	// DefaultAuthorityHost is the default Microsoft Entra ID endpoint (public cloud).
 	DefaultAuthorityHost = "https://login.microsoftonline.com"
-	// apiVersion은 Azure DNS REST API 버전이다.
+	// apiVersion is the Azure DNS REST API version.
 	apiVersion = "2018-05-01"
-	// jwtBearer는 Workload Identity 토큰을 client_assertion으로 보낼 때의 형식이다.
+	// jwtBearer is the assertion type used to send a Workload Identity token as client_assertion.
 	jwtBearer = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 )
 
-// Config는 Azure DNS 설정이다.
+// Config holds the Azure DNS settings.
 type Config struct {
 	TenantID           string
 	ClientID           string
-	ClientSecret       string // ClientSecret 또는 FederatedTokenFile 중 하나
-	FederatedTokenFile string // Workload Identity 토큰 파일 (요청마다 다시 읽는다)
-	AuthorityHost      string // 비우면 DefaultAuthorityHost
+	ClientSecret       string // One of ClientSecret or FederatedTokenFile
+	FederatedTokenFile string // Workload Identity token file (re-read on every request)
+	AuthorityHost      string // Defaults to DefaultAuthorityHost when empty
 
 	SubscriptionID string
 	ResourceGroup  string
-	Zone           string // DNS Zone 이름 = 도메인 (예: "example.com")
-	BaseURL        string // 비우면 DefaultBaseURL
+	Zone           string // DNS zone name, i.e. the domain (e.g. "example.com")
+	BaseURL        string // Defaults to DefaultBaseURL when empty
 }
 
-// Backend는 Azure DNS RRSet API이다.
+// Backend is the Azure DNS RRSet API.
 type Backend struct {
-	zone    string // 소문자 도메인
+	zone    string // Lowercase domain
 	baseURL string // .../dnsZones/{zone}
 	http    *http.Client
 }
 
 var _ rrset.Backend = (*Backend)(nil)
 
-// New는 Azure DNS Provider를 생성한다. 토큰 발급과 API 호출은 첫 요청 때 한다.
+// New creates an Azure DNS Provider. Token acquisition and API calls happen on the first request.
 func New(ctx context.Context, cfg Config) (*rrset.Provider, error) {
 	if cfg.ClientSecret == "" && cfg.FederatedTokenFile == "" {
 		return nil, errors.New("azure dns: client secret or federated token file is required")
@@ -99,8 +99,8 @@ func New(ctx context.Context, cfg Config) (*rrset.Provider, error) {
 	}), nil
 }
 
-// assertionSource는 Workload Identity 토큰 파일을 client_assertion으로 보내 액세스 토큰을 받는다.
-// 파일은 주기적으로 교체되므로 토큰을 받을 때마다 다시 읽는다.
+// assertionSource obtains access tokens by sending the Workload Identity token file as client_assertion.
+// The file is rotated periodically, so it is re-read every time a token is requested.
 type assertionSource struct {
 	ctx  context.Context
 	cfg  clientcredentials.Config
@@ -120,7 +120,7 @@ func (s *assertionSource) Token() (*oauth2.Token, error) {
 	return cfg.Token(s.ctx)
 }
 
-// --- API 표현 ---
+// --- API representation ---
 
 type apiRecordSet struct {
 	Name       string   `json:"name,omitempty"`
@@ -184,7 +184,7 @@ func (b *Backend) List(ctx context.Context) ([]rrset.RRSet, error) {
 		for _, rs := range page.Value {
 			typ := domain.RecordType(rs.Type[strings.LastIndex(rs.Type, "/")+1:])
 			if !typ.IsValid() {
-				continue // SOA, CAA 등
+				continue // SOA, CAA, etc.
 			}
 			name := rrset.NormalizeName(rs.Properties.FQDN)
 			out = append(out, rrset.RRSet{Name: name, Type: typ, TTL: rs.Properties.TTL, Values: fromAPI(typ, rs.Properties)})
@@ -194,7 +194,7 @@ func (b *Backend) List(ctx context.Context) ([]rrset.RRSet, error) {
 	return out, nil
 }
 
-// Apply는 변경을 하나씩 적용한다 (생성·교체는 PUT, 삭제는 DELETE). 실패하면 그 자리에서 멈춘다.
+// Apply applies changes one at a time (PUT for create/replace, DELETE for delete). It stops at the first failure.
 func (b *Backend) Apply(ctx context.Context, changes []rrset.Change) error {
 	for _, c := range changes {
 		s := c.New
@@ -219,7 +219,7 @@ func (b *Backend) Apply(ctx context.Context, changes []rrset.Change) error {
 	return nil
 }
 
-// relativeName은 FQDN을 존 기준 상대 이름으로 바꾼다 (존 자신은 "@").
+// relativeName converts an FQDN to a name relative to the zone ("@" for the zone apex).
 func (b *Backend) relativeName(name string) string {
 	if name == b.zone {
 		return "@"
@@ -266,8 +266,8 @@ func fromAPI(typ domain.RecordType, p apiProps) []string {
 	return out
 }
 
-// toAPI는 RRSet을 Azure 레코드 집합 속성으로 바꾼다.
-// MX는 "우선순위 호스트", SRV는 "우선순위 가중치 포트 대상" 형식이어야 한다.
+// toAPI converts an RRSet to Azure record set properties.
+// MX must be in "priority host" form and SRV in "priority weight port target" form.
 func toAPI(s rrset.RRSet) (apiProps, error) {
 	p := apiProps{TTL: s.TTL}
 	if s.Type == domain.RecordTypeCNAME && len(s.Values) > 1 {
@@ -304,7 +304,7 @@ func toAPI(s rrset.RRSet) (apiProps, error) {
 	return p, nil
 }
 
-// numbers는 "n1 ... nk 이름" 형식의 앞쪽 정수 k개를 읽는다.
+// numbers reads the first k integers from content in the form "n1 ... nk name".
 func numbers(content string, k int) ([]int, error) {
 	fields := strings.Fields(content)
 	if len(fields) != k+1 {
@@ -326,12 +326,12 @@ func lastField(s string) string {
 	return strings.TrimSuffix(fields[len(fields)-1], ".")
 }
 
-// do는 API를 호출하고 응답 JSON을 out에 채운다. 2xx가 아니면 Azure 오류 코드·메시지를 담은 오류를 반환한다.
+// do calls the API and decodes the JSON response into out. For non-2xx responses it returns an error carrying the Azure error code and message.
 func (b *Backend) do(ctx context.Context, method, u string, body, out any) error {
 	op := "azure dns " + method + " " + strings.SplitN(strings.TrimPrefix(u, b.baseURL), "?", 2)[0]
 	var reader io.Reader
 	if body != nil {
-		buf, _ := json.Marshal(body) // 기본 타입 필드만 있어 실패하지 않는다
+		buf, _ := json.Marshal(body) // Cannot fail: only fields of basic types
 		reader = bytes.NewReader(buf)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, reader)

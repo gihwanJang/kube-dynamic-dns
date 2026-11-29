@@ -6,24 +6,24 @@ import (
 	"time"
 )
 
-// Reconciler는 주기마다 헬스체크 → DNS 동기화 → 이력 정리를 순서대로 실행한다.
+// Reconciler runs health checks → DNS sync → history pruning, in that order, on every cycle.
 //
-// 헬스체크가 끝나면 그 결과로 바로 동기화하므로, 장애가 DNS에 반영되기까지
-// 최대 한 주기(+ 검사 시간)가 걸린다.
+// Sync runs right after health checks using their results, so a failure is reflected in DNS
+// within at most one cycle (plus the check time).
 type Reconciler struct {
 	health    *HealthService
-	sync      *SyncService // nil이면 동기화하지 않는다 (DNS 벤더 미설정)
+	sync      *SyncService // nil disables sync (no DNS provider configured)
 	history   *HistoryService
-	retention time.Duration // 0이면 이력을 정리하지 않는다
+	retention time.Duration // 0 disables history pruning
 }
 
-// NewReconciler는 Reconciler를 생성한다. sync는 nil일 수 있다.
+// NewReconciler creates a Reconciler. sync may be nil.
 func NewReconciler(health *HealthService, sync *SyncService, history *HistoryService, retention time.Duration) *Reconciler {
 	return &Reconciler{health: health, sync: sync, history: history, retention: retention}
 }
 
-// RunOnce는 한 주기를 실행한다. 단계별 오류는 로그로 남기고 다음 단계를 계속한다.
-// 헬스체크 일부가 저장에 실패해도, 저장된 결과로 동기화는 진행한다.
+// RunOnce runs one cycle. Errors in each step are logged and the next step continues.
+// Even if some health check results fail to save, sync proceeds with the saved results.
 func (r *Reconciler) RunOnce(ctx context.Context) {
 	if err := r.health.CheckAll(ctx); err != nil {
 		log.Printf("health check: %v", err)
@@ -42,7 +42,7 @@ func (r *Reconciler) RunOnce(ctx context.Context) {
 	}
 }
 
-// Run은 ctx가 취소될 때까지 interval마다 RunOnce를 실행한다. 시작 즉시 한 번 실행한다.
+// Run calls RunOnce every interval until ctx is canceled. It runs once immediately on start.
 func (r *Reconciler) Run(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()

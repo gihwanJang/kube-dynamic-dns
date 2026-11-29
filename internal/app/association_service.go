@@ -11,9 +11,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// AssociationService는 Record ↔ Target 연결 관계 유스케이스를 제공한다.
-// 연결 전에 레코드와 타겟이 존재하는지, 레코드가 그 타겟을 가질 수 있는지
-// (domain.Record.CheckTarget: A↔IPv4, AAAA↔IPv6) 확인한다.
+// AssociationService provides the use cases for Record ↔ Target links.
+// Before linking, it checks that the record and target exist and that the record can hold that target
+// (domain.Record.CheckTarget: A↔IPv4, AAAA↔IPv6).
 type AssociationService struct {
 	records port.RecordRepository
 	targets port.TargetRepository
@@ -21,13 +21,13 @@ type AssociationService struct {
 	history port.HistoryRepository
 }
 
-// NewAssociationService는 AssociationService를 생성한다.
+// NewAssociationService creates an AssociationService.
 func NewAssociationService(records port.RecordRepository, targets port.TargetRepository,
 	links port.AssociationRepository, history port.HistoryRepository) *AssociationService {
 	return &AssociationService{records: records, targets: targets, links: links, history: history}
 }
 
-// Link는 레코드에 타겟을 연결한다. 이미 연결돼 있으면 아무것도 하지 않는다.
+// Link links a target to a record. It does nothing if they are already linked.
 func (s *AssociationService) Link(ctx context.Context, recordID, targetID uuid.UUID) error {
 	record, targets, err := s.checkLinks(ctx, recordID, []uuid.UUID{targetID})
 	if err != nil {
@@ -41,7 +41,7 @@ func (s *AssociationService) Link(ctx context.Context, recordID, targetID uuid.U
 	return nil
 }
 
-// Unlink는 레코드와 타겟의 연결을 해제한다.
+// Unlink unlinks a target from a record.
 func (s *AssociationService) Unlink(ctx context.Context, recordID, targetID uuid.UUID) error {
 	if err := s.links.Unlink(ctx, recordID, targetID); err != nil {
 		return err
@@ -51,8 +51,8 @@ func (s *AssociationService) Unlink(ctx context.Context, recordID, targetID uuid
 	return nil
 }
 
-// ReplaceTargets는 레코드의 타겟 연결을 targetIDs로 전체 교체한다.
-// 하나라도 연결할 수 없으면 아무것도 바꾸지 않는다.
+// ReplaceTargets replaces all of the record's target links with targetIDs.
+// If any target cannot be linked, nothing is changed.
 func (s *AssociationService) ReplaceTargets(ctx context.Context, recordID uuid.UUID, targetIDs []uuid.UUID) error {
 	record, targets, err := s.checkLinks(ctx, recordID, targetIDs)
 	if err != nil {
@@ -70,7 +70,7 @@ func (s *AssociationService) ReplaceTargets(ctx context.Context, recordID uuid.U
 	return nil
 }
 
-// TargetsOf는 레코드에 연결된 타겟들을 반환한다.
+// TargetsOf returns the targets linked to the record.
 func (s *AssociationService) TargetsOf(ctx context.Context, recordID uuid.UUID) ([]domain.Target, error) {
 	record, err := s.records.GetByID(ctx, recordID)
 	if err != nil {
@@ -79,7 +79,7 @@ func (s *AssociationService) TargetsOf(ctx context.Context, recordID uuid.UUID) 
 	return record.Targets, nil
 }
 
-// RecordsOf는 타겟에 연결된 레코드들을 반환한다.
+// RecordsOf returns the records linked to the target.
 func (s *AssociationService) RecordsOf(ctx context.Context, targetID uuid.UUID) ([]*domain.Record, error) {
 	if _, err := s.targets.GetByID(ctx, targetID); err != nil {
 		return nil, err
@@ -99,7 +99,7 @@ func (s *AssociationService) RecordsOf(ctx context.Context, targetID uuid.UUID) 
 	return records, nil
 }
 
-// checkLinks는 레코드와 각 타겟이 존재하고 연결 규칙을 만족하는지 확인하고, 조회한 값을 반환한다.
+// checkLinks checks that the record and each target exist and satisfy the link rules, and returns the loaded values.
 func (s *AssociationService) checkLinks(ctx context.Context, recordID uuid.UUID, targetIDs []uuid.UUID) (*domain.Record, []*domain.Target, error) {
 	record, err := s.records.GetByID(ctx, recordID)
 	if err != nil {

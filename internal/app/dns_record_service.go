@@ -8,28 +8,28 @@ import (
 	"kube-dynamic-dns/internal/port"
 )
 
-// DNSRecordService는 DNS 벤더(Cloudflare 등)의 레코드 CRUD 유스케이스를 제공한다.
-// 벤더에 요청하기 전에 domain.ProviderRecord.Validate로 검증한다.
+// DNSRecordService provides CRUD use cases for records on a DNS provider (Cloudflare, etc.).
+// Records are validated with domain.ProviderRecord.Validate before any request to the provider.
 type DNSRecordService struct {
 	provider port.DNSProvider
 }
 
-// NewDNSRecordService는 DNSRecordService를 생성한다.
+// NewDNSRecordService creates a DNSRecordService.
 func NewDNSRecordService(provider port.DNSProvider) *DNSRecordService {
 	return &DNSRecordService{provider: provider}
 }
 
-// List는 조건에 맞는 벤더 레코드를 조회한다.
+// List returns the provider records matching the filter.
 func (s *DNSRecordService) List(ctx context.Context, filter port.DNSRecordFilter) ([]domain.ProviderRecord, error) {
 	return s.provider.ListRecords(ctx, filter)
 }
 
-// Get은 벤더 ID로 레코드를 조회한다.
+// Get returns a record by its provider ID.
 func (s *DNSRecordService) Get(ctx context.Context, id string) (domain.ProviderRecord, error) {
 	return s.provider.GetRecord(ctx, id)
 }
 
-// Create는 레코드를 검증한 뒤 벤더에 만들고, 벤더가 부여한 ID 등을 반영한 결과를 반환한다.
+// Create validates the record, creates it on the provider, and returns the result including the provider-assigned ID.
 func (s *DNSRecordService) Create(ctx context.Context, record domain.ProviderRecord) (domain.ProviderRecord, error) {
 	if err := record.Validate(); err != nil {
 		return domain.ProviderRecord{}, invalid(err)
@@ -37,7 +37,7 @@ func (s *DNSRecordService) Create(ctx context.Context, record domain.ProviderRec
 	return s.provider.CreateRecord(ctx, record)
 }
 
-// Update는 record.ID의 벤더 레코드를 검증된 record 내용으로 덮어쓴다.
+// Update overwrites the provider record with record.ID using the validated contents of record.
 func (s *DNSRecordService) Update(ctx context.Context, record domain.ProviderRecord) (domain.ProviderRecord, error) {
 	if record.ID == "" {
 		return domain.ProviderRecord{}, invalid(errors.New("provider record id is required"))
@@ -48,7 +48,7 @@ func (s *DNSRecordService) Update(ctx context.Context, record domain.ProviderRec
 	return s.provider.UpdateRecord(ctx, record)
 }
 
-// Delete는 벤더 레코드를 삭제한다.
+// Delete deletes a provider record.
 func (s *DNSRecordService) Delete(ctx context.Context, id string) error {
 	return s.provider.DeleteRecord(ctx, id)
 }

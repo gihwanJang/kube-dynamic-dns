@@ -53,7 +53,7 @@ func TestCRUD(t *testing.T) {
 		t.Fatalf("list = %+v", all)
 	}
 
-	// 값 하나를 지우면 RRSet은 남은 값으로 UPSERT되고, 비게 된 레지스트리는 DELETE된다.
+	// Deleting one value UPSERTs the RRSet with the remaining values and DELETEs the now-empty registry.
 	testutil.NoErr(t, p.DeleteRecord(ctx, a.ID))
 	if set, _ := f.Find("api.example.com.", "A"); !slices.Equal(set.Values, []string{"203.0.113.2"}) {
 		t.Fatalf("A set after delete = %+v", set)

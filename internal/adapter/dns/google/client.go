@@ -1,11 +1,11 @@
-// Package google은 Google Cloud DNS API v1로 port.DNSProvider를 구현한다.
+// Package google implements port.DNSProvider on the Google Cloud DNS API v1.
 //
-// RRSet 단위 API이므로 rrset.Provider 위에서 동작한다 (값별 ID·Comment는 rrset 패키지 설명 참고).
-// 하나의 Provider는 하나의 Managed Zone을 관리한다. REST API는 SDK 없이 net/http로 호출한다.
+// The API works on RRSets, so this package builds on rrset.Provider (see the rrset package docs for per-value IDs and Comments).
+// Each Provider manages a single managed zone. The REST API is called with net/http, without an SDK.
 //
-// 인증은 Application Default Credentials를 쓴다: GOOGLE_APPLICATION_CREDENTIALS(서비스 계정 키 파일),
-// GKE Workload Identity·GCE 메타데이터 서버, gcloud 사용자 자격 증명.
-// 필요한 권한: roles/dns.admin 또는 dns.resourceRecordSets.*, dns.changes.create (해당 Managed Zone).
+// Authentication uses Application Default Credentials: GOOGLE_APPLICATION_CREDENTIALS (service account key file),
+// GKE Workload Identity or the GCE metadata server, or gcloud user credentials.
+// Required permissions: roles/dns.admin, or dns.resourceRecordSets.* and dns.changes.create (on the managed zone).
 package google
 
 import (
@@ -28,20 +28,20 @@ import (
 	googleauth "golang.org/x/oauth2/google"
 )
 
-// DefaultBaseURL은 Cloud DNS API v1 기본 주소이다.
+// DefaultBaseURL is the default Cloud DNS API v1 endpoint.
 const DefaultBaseURL = "https://dns.googleapis.com/dns/v1"
 
-// Scope는 Cloud DNS 읽기·쓰기 OAuth 범위이다.
+// Scope is the Cloud DNS read/write OAuth scope.
 const Scope = "https://www.googleapis.com/auth/ndev.clouddns.readwrite"
 
-// Config는 Cloud DNS 설정이다.
+// Config holds the Cloud DNS settings.
 type Config struct {
-	Project     string // 비우면 자격 증명의 프로젝트
-	ManagedZone string // Managed Zone 이름 (도메인이 아니라 존 리소스 이름, 예: "example-com")
-	BaseURL     string // 비우면 DefaultBaseURL
+	Project     string // Defaults to the credentials' project when empty
+	ManagedZone string // Managed zone name (the zone resource name, not the domain, e.g. "example-com")
+	BaseURL     string // Defaults to DefaultBaseURL when empty
 }
 
-// Backend는 Cloud DNS RRSet API이다.
+// Backend is the Cloud DNS RRSet API.
 type Backend struct {
 	baseURL string // .../projects/{project}/managedZones/{zone}
 	http    *http.Client
@@ -49,8 +49,8 @@ type Backend struct {
 
 var _ rrset.Backend = (*Backend)(nil)
 
-// New는 Application Default Credentials로 Cloud DNS Provider를 생성한다.
-// 자격 증명을 찾기만 하고, 토큰 발급과 API 호출은 첫 요청 때 한다.
+// New creates a Cloud DNS Provider using Application Default Credentials.
+// It only locates the credentials; token acquisition and API calls happen on the first request.
 func New(ctx context.Context, cfg Config) (*rrset.Provider, error) {
 	creds, err := googleauth.FindDefaultCredentials(ctx, Scope)
 	if err != nil {
@@ -70,7 +70,7 @@ func New(ctx context.Context, cfg Config) (*rrset.Provider, error) {
 	}), nil
 }
 
-// apiRRSet은 Cloud DNS ResourceRecordSet JSON 표현이다.
+// apiRRSet is the JSON representation of a Cloud DNS ResourceRecordSet.
 type apiRRSet struct {
 	Name    string   `json:"name"`
 	Type    string   `json:"type"`
@@ -108,7 +108,7 @@ func (b *Backend) List(ctx context.Context) ([]rrset.RRSet, error) {
 	}
 }
 
-// Apply는 변경을 Change 하나로 원자적으로 적용한다. 교체는 기존 RRSet 삭제 + 새 RRSet 추가이다.
+// Apply applies the changes atomically as a single Change. A replacement is a deletion of the old RRSet plus an addition of the new one.
 func (b *Backend) Apply(ctx context.Context, changes []rrset.Change) error {
 	body := struct {
 		Additions []apiRRSet `json:"additions,omitempty"`
@@ -133,12 +133,12 @@ func toAPI(s rrset.RRSet) apiRRSet {
 	return out
 }
 
-// do는 API를 호출하고 응답 JSON을 out에 채운다. 2xx가 아니면 Google 오류 메시지를 담은 오류를 반환한다.
+// do calls the API and decodes the JSON response into out. For non-2xx responses it returns an error carrying the Google error message.
 func (b *Backend) do(ctx context.Context, method, path string, body, out any) error {
 	op := "google dns " + method + " " + strings.SplitN(path, "?", 2)[0]
 	var reader io.Reader
 	if body != nil {
-		buf, _ := json.Marshal(body) // 기본 타입 필드만 있어 실패하지 않는다
+		buf, _ := json.Marshal(body) // Cannot fail: only fields of basic types
 		reader = bytes.NewReader(buf)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, b.baseURL+path, reader)

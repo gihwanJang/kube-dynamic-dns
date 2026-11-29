@@ -9,10 +9,10 @@ import (
 	"kube-dynamic-dns/internal/domain"
 )
 
-// TCPChecker는 tcp 방식 검사기이다. addr:port로 TCP 연결이 되면 정상으로 판단한다.
+// TCPChecker checks the tcp kind. The target is healthy if a TCP connection to addr:port succeeds.
 type TCPChecker struct{}
 
-// NewTCPChecker는 TCPChecker를 생성한다.
+// NewTCPChecker creates a TCPChecker.
 func NewTCPChecker() *TCPChecker {
 	return &TCPChecker{}
 }

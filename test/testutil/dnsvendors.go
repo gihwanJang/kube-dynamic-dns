@@ -20,20 +20,20 @@ import (
 	"testing"
 )
 
-// FakeRRSet은 가짜 벤더 서버에 저장된 RRSet이다. 이름·값은 벤더 표기 그대로이다.
-// (Route 53·Google: "api.example.com." + 존 파일 rdata, Azure: 상대 이름 + Props)
+// FakeRRSet is an RRSet stored in a fake provider server. Names and values use the provider's own notation.
+// (Route 53/Google: "api.example.com." + zone file rdata; Azure: relative name + Props)
 type FakeRRSet struct {
 	Name   string
 	Type   string
 	TTL    int
 	Values []string
-	Props  map[string]any // Azure 레코드 속성 (ARecords 등)
-	// Route 53 전용: 별칭·라우팅 정책 레코드 (어댑터가 무시해야 한다)
+	Props  map[string]any // Azure record properties (ARecords, etc.)
+	// Route 53 only: alias and routing policy records (the adapter must ignore them)
 	Alias         bool
 	SetIdentifier string
 }
 
-// fakeZone은 가짜 벤더 서버들의 공통 상태이다.
+// fakeZone is the state shared by the fake provider servers.
 type fakeZone struct {
 	mu       sync.Mutex
 	sets     []FakeRRSet
@@ -41,21 +41,21 @@ type fakeZone struct {
 	requests []string // "METHOD path"
 }
 
-// Seed는 RRSet을 직접 넣는다.
+// Seed inserts an RRSet directly.
 func (z *fakeZone) Seed(sets ...FakeRRSet) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	z.sets = append(z.sets, sets...)
 }
 
-// Sets는 저장된 RRSet 사본을 이름·타입 순으로 반환한다.
+// Sets returns a copy of the stored RRSets sorted by name and type.
 func (z *fakeZone) Sets() []FakeRRSet {
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	return sortedSets(z.sets)
 }
 
-// Find는 이름·타입이 같은 RRSet을 찾는다.
+// Find finds the RRSet with the same name and type.
 func (z *fakeZone) Find(name, typ string) (FakeRRSet, bool) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
@@ -66,7 +66,7 @@ func (z *fakeZone) Find(name, typ string) (FakeRRSet, bool) {
 	return z.sets[i], true
 }
 
-// FailMethod는 이후 해당 HTTP 메서드의 API 요청을 실패시킨다 (토큰 발급 제외).
+// FailMethod makes subsequent API requests with the given HTTP method fail (except token issuance).
 func (z *fakeZone) FailMethod(method string) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
@@ -76,7 +76,7 @@ func (z *fakeZone) FailMethod(method string) {
 	z.failing[method] = true
 }
 
-// Requests는 받은 API 요청("METHOD path")들이다.
+// Requests returns the API requests received ("METHOD path").
 func (z *fakeZone) Requests() []string {
 	z.mu.Lock()
 	defer z.mu.Unlock()
@@ -103,12 +103,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // Route 53
 // ---------------------------------------------------------------------------
 
-// FakeRoute53은 Route 53 REST(XML) API의 RRSet 엔드포인트를 흉내 내는 테스트 서버이다.
+// FakeRoute53 is a test server that mimics the RRSet endpoints of the Route 53 REST (XML) API.
 //
-//	GET  /2013-04-01/hostedzone/{id}/rrset?name=&type=   (PageSize개씩, NextRecordName/Type로 이어 받기)
-//	POST /2013-04-01/hostedzone/{id}/rrset               (ChangeBatch: CREATE/UPSERT/DELETE, 원자적)
+//	GET  /2013-04-01/hostedzone/{id}/rrset?name=&type=   (PageSize at a time, continued via NextRecordName/Type)
+//	POST /2013-04-01/hostedzone/{id}/rrset               (ChangeBatch: CREATE/UPSERT/DELETE, atomic)
 //
-// SigV4 서명 자체는 검증하지 않고, Authorization 헤더의 Access Key만 확인한다.
+// The SigV4 signature itself is not verified; only the Access Key in the Authorization header is checked.
 type FakeRoute53 struct {
 	fakeZone
 	URL       string
@@ -117,7 +117,7 @@ type FakeRoute53 struct {
 	PageSize  int
 }
 
-// NewFakeRoute53은 가짜 Route 53 서버를 띄운다.
+// NewFakeRoute53 starts a fake Route 53 server.
 func NewFakeRoute53(t *testing.T) *FakeRoute53 {
 	t.Helper()
 	f := &FakeRoute53{ZoneID: "ZTEST", AccessKey: "AKIDTEST", PageSize: 100}
@@ -127,7 +127,7 @@ func NewFakeRoute53(t *testing.T) *FakeRoute53 {
 	return f
 }
 
-// UseCredentials는 AWS SDK가 이 가짜 서버의 Access Key를 쓰도록 환경 변수를 지정한다.
+// UseCredentials sets environment variables so the AWS SDK uses this fake server's Access Key.
 func (f *FakeRoute53) UseCredentials(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", f.AccessKey)
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
@@ -269,11 +269,11 @@ func r53Error(w http.ResponseWriter, status int, code, msg string) {
 // Google Cloud DNS
 // ---------------------------------------------------------------------------
 
-// FakeGoogleDNS는 Cloud DNS API v1의 RRSet·Change 엔드포인트와 OAuth 토큰 엔드포인트를 흉내 내는 테스트 서버이다.
+// FakeGoogleDNS is a test server that mimics the RRSet/Change endpoints of the Cloud DNS API v1 and the OAuth token endpoint.
 //
-//	POST /token                                                (서비스 계정 JWT → 액세스 토큰)
-//	GET  /projects/{p}/managedZones/{z}/rrsets?pageToken=      (PageSize개씩)
-//	POST /projects/{p}/managedZones/{z}/changes                (additions/deletions, 원자적)
+//	POST /token                                                (service account JWT → access token)
+//	GET  /projects/{p}/managedZones/{z}/rrsets?pageToken=      (PageSize at a time)
+//	POST /projects/{p}/managedZones/{z}/changes                (additions/deletions, atomic)
 type FakeGoogleDNS struct {
 	fakeZone
 	URL      string
@@ -283,7 +283,7 @@ type FakeGoogleDNS struct {
 	PageSize int
 }
 
-// NewFakeGoogleDNS는 가짜 Cloud DNS 서버를 띄운다.
+// NewFakeGoogleDNS starts a fake Cloud DNS server.
 func NewFakeGoogleDNS(t *testing.T) *FakeGoogleDNS {
 	t.Helper()
 	f := &FakeGoogleDNS{Project: "proj-1", Zone: "example-com", Token: "google-token", PageSize: 100}
@@ -293,8 +293,8 @@ func NewFakeGoogleDNS(t *testing.T) *FakeGoogleDNS {
 	return f
 }
 
-// UseCredentials는 이 서버의 /token을 쓰는 서비스 계정 키 파일을 만들고
-// GOOGLE_APPLICATION_CREDENTIALS로 지정한다. project가 ""이면 키 파일에 프로젝트를 넣지 않는다.
+// UseCredentials creates a service account key file that uses this server's /token and
+// sets it as GOOGLE_APPLICATION_CREDENTIALS. If project is "", the key file has no project.
 func (f *FakeGoogleDNS) UseCredentials(t *testing.T, project string) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -396,22 +396,22 @@ func (f *FakeGoogleDNS) serve(w http.ResponseWriter, r *http.Request) {
 // Azure DNS
 // ---------------------------------------------------------------------------
 
-// FakeAzureDNS는 Azure DNS(ARM) 레코드 집합 API와 Microsoft Entra ID 토큰 엔드포인트를 흉내 내는 테스트 서버이다.
+// FakeAzureDNS is a test server that mimics the Azure DNS (ARM) record set API and the Microsoft Entra ID token endpoint.
 //
-//	POST   /{tenant}/oauth2/v2.0/token                     (client_secret 또는 client_assertion)
-//	GET    {zone}/recordsets?api-version=&$skipToken=      (PageSize개씩, nextLink)
-//	PUT    {zone}/{TYPE}/{상대 이름}?api-version=
-//	DELETE {zone}/{TYPE}/{상대 이름}?api-version=
+//	POST   /{tenant}/oauth2/v2.0/token                     (client_secret or client_assertion)
+//	GET    {zone}/recordsets?api-version=&$skipToken=      (PageSize at a time, nextLink)
+//	PUT    {zone}/{TYPE}/{relative name}?api-version=
+//	DELETE {zone}/{TYPE}/{relative name}?api-version=
 //
 // {zone} = /subscriptions/{s}/resourceGroups/{rg}/providers/Microsoft.Network/dnsZones/{zone}
-// RRSet은 FakeRRSet.Name(상대 이름, 존 자신은 "@")·Type·TTL·Props로 저장한다.
+// RRSets are stored by FakeRRSet.Name (relative name, "@" for the zone apex), Type, TTL, and Props.
 type FakeAzureDNS struct {
 	fakeZone
 	URL           string
 	Tenant        string
 	ClientID      string
 	ClientSecret  string
-	Assertion     string // Workload Identity 토큰 파일 내용
+	Assertion     string // Workload Identity token file contents
 	Token         string
 	Subscription  string
 	ResourceGroup string
@@ -420,7 +420,7 @@ type FakeAzureDNS struct {
 	TokenRequests int
 }
 
-// NewFakeAzureDNS는 가짜 Azure DNS 서버를 띄운다.
+// NewFakeAzureDNS starts a fake Azure DNS server.
 func NewFakeAzureDNS(t *testing.T) *FakeAzureDNS {
 	t.Helper()
 	f := &FakeAzureDNS{

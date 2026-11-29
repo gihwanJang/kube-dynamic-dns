@@ -66,7 +66,7 @@ func TestDNSRecordServiceValidation(t *testing.T) {
 	testutil.MustErr(t, err)
 
 	valid := domain.ProviderRecord{Name: "api.example.com", Type: domain.RecordTypeA, Content: "203.0.113.10", TTL: 300}
-	_, err = svc.Update(ctx, valid) // ID 없음
+	_, err = svc.Update(ctx, valid) // no ID
 	testutil.MustErr(t, err)
 
 	if len(f.Requests) != 0 {

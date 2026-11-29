@@ -1,12 +1,12 @@
 import { defineConfig } from '@playwright/test'
 
-// E2E 테스트(npm run test:e2e). 실제 Go 서버(test/e2e/server.mjs)에 브라우저로 접속한다.
-// 기본은 설치된 Google Chrome을 쓴다. CI에서는 `npx playwright install chromium` 후 E2E_CHANNEL=chromium.
+// E2E tests (npm run test:e2e). A browser connects to the real Go server (test/e2e/server.mjs).
+// Uses the installed Google Chrome by default. In CI, run `npx playwright install chromium` and set E2E_CHANNEL=chromium.
 const port = Number(process.env.E2E_PORT ?? 58090)
 
 export default defineConfig({
   testDir: 'test/e2e',
-  // 모든 테스트가 서버 하나(DB 하나)를 함께 쓰므로 순서대로 돈다
+  // All tests share one server (one DB), so they run serially
   workers: 1,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
@@ -16,6 +16,7 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     channel: process.env.E2E_CHANNEL ?? 'chrome',
+    // The E2E suite exercises the Korean UI.
     locale: 'ko-KR',
     trace: 'retain-on-failure',
   },

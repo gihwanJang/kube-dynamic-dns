@@ -1,5 +1,5 @@
 -- +goose Up
--- 이력 이벤트. occurred_at은 고정 길이 UTC 문자열(나노초 9자리)이라 문자열 정렬이 곧 시간 정렬이다.
+-- History events. occurred_at is a fixed-width UTC string (9-digit nanoseconds), so string order equals chronological order.
 CREATE TABLE IF NOT EXISTS events (
     id          TEXT NOT NULL PRIMARY KEY,
     kind        TEXT NOT NULL,

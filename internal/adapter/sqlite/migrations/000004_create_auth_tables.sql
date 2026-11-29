@@ -1,5 +1,5 @@
 -- +goose Up
--- 사용자. username은 소문자로 정규화해 저장한다.
+-- Users. username is stored normalized to lowercase.
 CREATE TABLE IF NOT EXISTS users (
     id            TEXT    NOT NULL PRIMARY KEY,
     username      TEXT    NOT NULL UNIQUE,
@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at    TEXT    NOT NULL
 );
 
--- 웹 로그인 세션. 토큰 원문은 저장하지 않고 SHA-256 해시만 둔다.
+-- Web login sessions. Raw tokens are not stored; only their SHA-256 hashes are kept.
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT NOT NULL PRIMARY KEY,
     user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id    ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 
--- API 토큰. 원문은 발급 시 한 번만 보여 주고 SHA-256 해시만 둔다.
+-- API tokens. The raw token is shown only once at issuance; only its SHA-256 hash is kept.
 CREATE TABLE IF NOT EXISTS api_tokens (
     id           TEXT NOT NULL PRIMARY KEY,
     user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_api_tokens_user_id ON api_tokens(user_id);
 
--- 이력에 작업한 사용자 이름을 남긴다 ('' = 시스템).
+-- Records the acting user's name in history ('' = system).
 ALTER TABLE events ADD COLUMN actor TEXT NOT NULL DEFAULT '';
 
 -- +goose Down

@@ -1,4 +1,4 @@
-// api/openapi.yaml의 스키마와 같은 형태이다.
+// These types mirror the schemas in api/openapi.yaml.
 
 export type Role = 'admin' | 'editor' | 'viewer'
 export type RecordType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'SRV' | 'NS' | 'PTR'
@@ -15,6 +15,8 @@ export interface User {
   username: string
   role: Role
   disabled: boolean
+  /** UI language saved by the user ("" when not set; the server default or browser language applies). */
+  locale?: string
   created_at: string
   updated_at: string
 }
@@ -89,7 +91,7 @@ export interface SyncResult {
   fail_open: string[]
 }
 
-/** 동기화 실행 현황 (GET /dns/status). 서버를 재시작하면 초기화된다. */
+/** SyncStatus is the sync run status (GET /dns/status). It resets when the server restarts. */
 export interface SyncStatus {
   dry_run: boolean
   runs: number

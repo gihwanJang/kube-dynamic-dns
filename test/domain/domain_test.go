@@ -52,7 +52,7 @@ func TestNewTarget(t *testing.T) {
 		t.Errorf("unexpected target: %+v", tg)
 	}
 
-	// 파싱 불가능한 IP는 그대로 두고 Validate에서 거른다.
+	// Unparseable IPs are left as is and rejected by Validate.
 	if bad := domain.NewTarget("not-an-ip", domain.SourceKindExternal, ""); bad.IP != "not-an-ip" {
 		t.Errorf("IP = %q, want unchanged", bad.IP)
 	}

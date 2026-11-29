@@ -26,7 +26,7 @@ func TestTargetCRUD(t *testing.T) {
 		t.Fatalf("GetByID = %+v, GetByIP = %+v", byID, byIP)
 	}
 
-	// 같은 IP 재저장 시 기존 ID와 값이 유지된다.
+	// Saving the same IP again keeps the existing ID and values.
 	dup := domain.NewTarget("203.0.113.10", domain.SourceKindExternal, "")
 	testutil.NoErr(t, repo.Create(ctx, dup))
 	if dup.ID != tg.ID || dup.SourceKind != domain.SourceKindK8sNode {
@@ -81,7 +81,7 @@ func TestTargetErrors(t *testing.T) {
 	_, err = repo.List(c)
 	testutil.MustErr(t, err)
 
-	// 저장된 created_at이 깨진 경우
+	// the stored created_at is corrupted
 	testutil.Exec(t, db, `INSERT INTO targets (id, ip, source_kind, source_id, created_at) VALUES ('33333333-3333-3333-3333-333333333333', '203.0.113.30', 'external', '', 'yesterday')`)
 	_, err = repo.List(ctx)
 	testutil.MustErr(t, err)

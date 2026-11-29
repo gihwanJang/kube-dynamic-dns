@@ -11,12 +11,12 @@ import (
 	"github.com/google/uuid"
 )
 
-// targetRepository는 port.TargetRepository 인터페이스를 SQLite로 구현한다.
+// targetRepository implements the port.TargetRepository interface with SQLite.
 type targetRepository struct {
 	db *sql.DB
 }
 
-// NewTargetRepository는 SQLite 기반 TargetRepository를 생성한다.
+// NewTargetRepository creates a SQLite-backed TargetRepository.
 func NewTargetRepository(db *sql.DB) port.TargetRepository {
 	return &targetRepository{db: db}
 }
@@ -49,7 +49,7 @@ func (r *targetRepository) List(ctx context.Context) ([]*domain.Target, error) {
 }
 
 func (r *targetRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	// record_targets는 CASCADE로 자동 삭제됨
+	// record_targets rows are removed automatically by CASCADE
 	return execOne(ctx, r.db, "delete target "+id.String(), `DELETE FROM targets WHERE id = ?`, id)
 }
 
@@ -68,15 +68,15 @@ func (r *targetRepository) UpdateHealth(ctx context.Context, id uuid.UUID, healt
 	)
 }
 
-// upsertTarget은 타겟을 IP 기준으로 저장한다.
+// upsertTarget stores a target keyed by IP.
 //
-// IP가 이미 존재하면 기존 행을 그대로 유지하고(ID를 바꾸지 않음),
-// 저장된 행의 값(ID, source_kind, source_id, created_at, 헬스체크 명세·상태)으로 target을 덮어쓴다.
-// 기존 타겟의 헬스체크 명세를 바꾸려면 UpdateHealthCheck를 사용한다.
-// 기존 ID를 유지해야 다른 레코드의 record_targets 연결이 깨지지 않는다.
+// If the IP already exists, the existing row is kept as is (its ID does not change),
+// and target is overwritten with the stored row's values (ID, source_kind, source_id, created_at, health check spec and status).
+// To change an existing target's health check spec, use UpdateHealthCheck.
+// Keeping the existing ID ensures other records' record_targets links stay intact.
 //
-// DO NOTHING은 충돌 시 RETURNING 행을 돌려주지 않으므로,
-// 아무것도 바꾸지 않는 DO UPDATE(ip = excluded.ip)를 사용한다.
+// DO NOTHING does not return a RETURNING row on conflict,
+// so a no-op DO UPDATE (ip = excluded.ip) is used instead.
 func upsertTarget(ctx context.Context, q querier, target *domain.Target) error {
 	row := q.QueryRowContext(ctx,
 		`INSERT INTO targets (`+targetColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -94,7 +94,7 @@ func upsertTarget(ctx context.Context, q querier, target *domain.Target) error {
 	return nil
 }
 
-// healthStatusOrUnknown은 비어 있는 상태를 unknown으로 저장한다.
+// healthStatusOrUnknown stores an empty status as unknown.
 func healthStatusOrUnknown(s domain.HealthStatus) domain.HealthStatus {
 	if s == "" {
 		return domain.HealthUnknown

@@ -23,7 +23,7 @@ func newProvider(t *testing.T) (*testutil.FakeGoogleDNS, *rrset.Provider) {
 	t.Helper()
 	testutil.IsolateEnv(t)
 	f := testutil.NewFakeGoogleDNS(t)
-	f.UseCredentials(t, f.Project) // 프로젝트는 자격 증명에서 가져온다
+	f.UseCredentials(t, f.Project) // the project is taken from the credentials
 	p, err := google.New(ctx, google.Config{ManagedZone: f.Zone, BaseURL: f.URL + "/"})
 	testutil.NoErr(t, err)
 	return f, p
@@ -58,7 +58,7 @@ func TestCRUD(t *testing.T) {
 		t.Fatalf("TXT list = %+v", all)
 	}
 
-	// TTL 변경은 기존 RRSet 삭제 + 새 RRSet 추가로 한 번에 적용된다.
+	// A TTL change is applied at once as deleting the old RRSet + adding a new one.
 	b.TTL = 60
 	_, err = p.UpdateRecord(ctx, b)
 	testutil.NoErr(t, err)
@@ -131,7 +131,7 @@ func TestBadResponseAndTransport(t *testing.T) {
 	f := testutil.NewFakeGoogleDNS(t)
 	f.UseCredentials(t, "")
 
-	// 잘못된 존 → 404
+	// invalid zone → 404
 	p, err := google.New(ctx, google.Config{Project: f.Project, ManagedZone: "other", BaseURL: f.URL})
 	testutil.NoErr(t, err)
 	_, err = p.ListRecords(ctx, port.DNSRecordFilter{})
@@ -139,7 +139,7 @@ func TestBadResponseAndTransport(t *testing.T) {
 		t.Errorf("wrong zone error = %v", err)
 	}
 
-	// 200이지만 본문이 JSON이 아니면 디코드 오류
+	// 200 but a non-JSON body → decode error
 	garbage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>") }))
 	t.Cleanup(garbage.Close)
 	p, err = google.New(ctx, google.Config{Project: f.Project, ManagedZone: f.Zone, BaseURL: garbage.URL})
@@ -149,7 +149,7 @@ func TestBadResponseAndTransport(t *testing.T) {
 		t.Errorf("decode error = %v", err)
 	}
 
-	// 요청 생성 실패, 연결 실패
+	// request creation fails, connection fails
 	p, err = google.New(ctx, google.Config{Project: f.Project, ManagedZone: f.Zone, BaseURL: "http://bad\x7fhost"})
 	testutil.NoErr(t, err)
 	_, err = p.ListRecords(ctx, port.DNSRecordFilter{})

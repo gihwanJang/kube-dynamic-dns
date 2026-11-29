@@ -14,22 +14,22 @@ import (
 	"github.com/google/uuid"
 )
 
-// userRepository는 port.UserRepository를 SQLite로 구현한다.
+// userRepository implements port.UserRepository with SQLite.
 type userRepository struct {
 	db *sql.DB
 }
 
-// NewUserRepository는 SQLite 기반 UserRepository를 생성한다.
+// NewUserRepository creates a SQLite-backed UserRepository.
 func NewUserRepository(db *sql.DB) port.UserRepository {
 	return &userRepository{db: db}
 }
 
-const userColumns = `id, username, password_hash, role, disabled, created_at, updated_at`
+const userColumns = `id, username, password_hash, role, disabled, locale, created_at, updated_at`
 
 func (r *userRepository) Create(ctx context.Context, u *domain.User) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO users (`+userColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Username, u.PasswordHash, u.Role, u.Disabled, formatTime(u.CreatedAt), formatTime(u.UpdatedAt),
+		`INSERT INTO users (`+userColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Username, u.PasswordHash, u.Role, u.Disabled, u.Locale, formatTime(u.CreatedAt), formatTime(u.UpdatedAt),
 	)
 	if isUniqueViolation(err) {
 		return fmt.Errorf("user %q: %w", u.Username, port.ErrConflict)
@@ -62,8 +62,8 @@ func (r *userRepository) List(ctx context.Context) ([]*domain.User, error) {
 
 func (r *userRepository) Update(ctx context.Context, u *domain.User) error {
 	return execOne(ctx, r.db, "update user "+u.ID.String(),
-		`UPDATE users SET role = ?, disabled = ?, password_hash = ?, updated_at = ? WHERE id = ?`,
-		u.Role, u.Disabled, u.PasswordHash, formatTime(u.UpdatedAt), u.ID,
+		`UPDATE users SET role = ?, disabled = ?, password_hash = ?, locale = ?, updated_at = ? WHERE id = ?`,
+		u.Role, u.Disabled, u.PasswordHash, u.Locale, formatTime(u.UpdatedAt), u.ID,
 	)
 }
 
@@ -90,7 +90,7 @@ func count(ctx context.Context, q querier, query string, args ...any) (int, erro
 func scanUser(s scanner) (*domain.User, error) {
 	var u domain.User
 	var createdAt, updatedAt string
-	if err := s.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.Disabled, &createdAt, &updatedAt); err != nil {
+	if err := s.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.Disabled, &u.Locale, &createdAt, &updatedAt); err != nil {
 		return nil, fmt.Errorf("scan user: %w", err)
 	}
 	var errC, errU error
@@ -102,17 +102,17 @@ func scanUser(s scanner) (*domain.User, error) {
 	return &u, nil
 }
 
-// isUniqueViolation은 UNIQUE 제약 위반인지 확인한다.
+// isUniqueViolation reports whether err is a UNIQUE constraint violation.
 func isUniqueViolation(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
-// sessionRepository는 port.SessionRepository를 SQLite로 구현한다.
+// sessionRepository implements port.SessionRepository with SQLite.
 type sessionRepository struct {
 	db *sql.DB
 }
 
-// NewSessionRepository는 SQLite 기반 SessionRepository를 생성한다.
+// NewSessionRepository creates a SQLite-backed SessionRepository.
 func NewSessionRepository(db *sql.DB) port.SessionRepository {
 	return &sessionRepository{db: db}
 }
@@ -162,7 +162,7 @@ func (r *sessionRepository) DeleteByUser(ctx context.Context, userID uuid.UUID, 
 }
 
 func (r *sessionRepository) DeleteExpired(ctx context.Context, now time.Time) (int64, error) {
-	// RFC3339 UTC 문자열은 길이가 고정이라 문자열 비교가 곧 시간 비교이다.
+	// RFC3339 UTC strings have a fixed width, so string comparison equals time comparison.
 	res, err := r.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, formatTime(now))
 	if err != nil {
 		return 0, fmt.Errorf("delete expired sessions: %w", err)
@@ -171,12 +171,12 @@ func (r *sessionRepository) DeleteExpired(ctx context.Context, now time.Time) (i
 	return n, nil
 }
 
-// apiTokenRepository는 port.APITokenRepository를 SQLite로 구현한다.
+// apiTokenRepository implements port.APITokenRepository with SQLite.
 type apiTokenRepository struct {
 	db *sql.DB
 }
 
-// NewAPITokenRepository는 SQLite 기반 APITokenRepository를 생성한다.
+// NewAPITokenRepository creates a SQLite-backed APITokenRepository.
 func NewAPITokenRepository(db *sql.DB) port.APITokenRepository {
 	return &apiTokenRepository{db: db}
 }

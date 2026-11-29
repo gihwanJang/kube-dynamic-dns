@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
-import { Card, Empty, ErrorBox, Field, HealthBadge, Loading, PageHeader, formatTime } from '../components/ui'
+import { Card, Empty, ErrorBox, Field, HealthBadge, Loading, PageHeader } from '../components/ui'
 import { useAction, useResource } from '../hooks'
+import { useI18n } from '../i18n'
 import { recordTypes, type DNSRecord, type List, type RecordType, type Target } from '../types'
 
-/** A/AAAA 레코드에 연결할 수 있는 IP인지 (A ↔ IPv4, AAAA ↔ IPv6) */
+/** Whether ip can be linked to an A/AAAA record (A ↔ IPv4, AAAA ↔ IPv6). */
 function compatible(type: RecordType, ip: string): boolean {
   return ip.includes(':') === (type === 'AAAA')
 }
@@ -14,12 +15,13 @@ function compatible(type: RecordType, ip: string): boolean {
 export function RecordDetailPage() {
   const { id = '' } = useParams()
   const { can } = useAuth()
+  const { t } = useI18n()
   const navigate = useNavigate()
   const record = useResource(() => api.get<DNSRecord>(`/records/${id}`), [id])
   const del = useAction()
 
   const remove = () => {
-    if (!record.data || !confirm(`레코드 ${record.data.name}을(를) 삭제할까요? DNS 벤더에서도 다음 동기화 때 지워집니다.`)) return
+    if (!record.data || !confirm(t('records.deleteConfirm', { name: record.data.name }))) return
     void del.run(async () => {
       await api.del(`/records/${id}`)
       navigate('/records')
@@ -30,17 +32,17 @@ export function RecordDetailPage() {
   return (
     <>
       <PageHeader
-        title={r?.name ?? '레코드'}
+        title={r?.name ?? t('records.title')}
         actions={
           can('editor') &&
           r && (
             <button className="btn btn-danger" onClick={remove} disabled={del.busy}>
-              삭제
+              {t('common.delete')}
             </button>
           )
         }
       >
-        <Link to="/records">← 레코드 목록</Link>
+        <Link to="/records">{t('records.backToList')}</Link>
       </PageHeader>
       <ErrorBox error={record.error || del.error} />
       <Loading loading={record.loading && !r} />
@@ -59,6 +61,7 @@ function RecordForm({ record, onSaved, readOnly }: { record: DNSRecord; onSaved:
   const [type, setType] = useState<RecordType>(record.type)
   const [value, setValue] = useState(record.value)
   const [ttl, setTtl] = useState(record.ttl)
+  const { t, formatTime } = useI18n()
   const { busy, error, run } = useAction()
 
   useEffect(() => {
@@ -77,34 +80,34 @@ function RecordForm({ record, onSaved, readOnly }: { record: DNSRecord; onSaved:
   }
 
   return (
-    <Card title="설정">
+    <Card title={t('records.settings')}>
       <form className="form-grid" onSubmit={submit}>
         <ErrorBox error={error} />
         <fieldset disabled={readOnly} className="contents">
-          <Field label="이름">
+          <Field label={t('records.field.name')}>
             <input value={name} onChange={(e) => setName(e.target.value)} required />
           </Field>
-          <Field label="타입">
+          <Field label={t('records.field.type')}>
             <select value={type} onChange={(e) => setType(e.target.value as RecordType)}>
-              {recordTypes.map((t) => (
-                <option key={t}>{t}</option>
+              {recordTypes.map((rt) => (
+                <option key={rt}>{rt}</option>
               ))}
             </select>
           </Field>
-          <Field label="값">
+          <Field label={t('records.field.value')}>
             <input value={value} onChange={(e) => setValue(e.target.value)} />
           </Field>
-          <Field label="TTL (초)">
+          <Field label={t('records.field.ttl')}>
             <input type="number" min={1} value={ttl} onChange={(e) => setTtl(Number(e.target.value))} required />
           </Field>
         </fieldset>
         <div className="form-actions">
           <span className="muted small">
-            생성 {formatTime(record.created_at)} · 수정 {formatTime(record.updated_at)}
+            {t('records.timestamps', { created: formatTime(record.created_at), updated: formatTime(record.updated_at) })}
           </span>
           {!readOnly && (
             <button className="btn btn-primary" disabled={busy}>
-              저장
+              {t('common.save')}
             </button>
           )}
         </div>
@@ -117,10 +120,11 @@ function LinkedTargets({ record, onChange, readOnly }: { record: DNSRecord; onCh
   const all = useResource(() => api.get<List<Target>>('/targets'), [record.targets.length])
   const [selected, setSelected] = useState('')
   const [newIp, setNewIp] = useState('')
+  const { t } = useI18n()
   const { busy, error, run } = useAction()
 
-  const linked = new Set(record.targets.map((t) => t.id))
-  const candidates = (all.data?.items ?? []).filter((t) => !linked.has(t.id) && compatible(record.type, t.ip))
+  const linked = new Set(record.targets.map((tg) => tg.id))
+  const candidates = (all.data?.items ?? []).filter((tg) => !linked.has(tg.id) && compatible(record.type, tg.ip))
 
   const link = (targetId: string) => run(() => api.put(`/records/${record.id}/targets/${targetId}`)).then((ok) => ok && onChange())
   const unlink = (targetId: string) => run(() => api.del(`/records/${record.id}/targets/${targetId}`)).then((ok) => ok && onChange())
@@ -128,49 +132,51 @@ function LinkedTargets({ record, onChange, readOnly }: { record: DNSRecord; onCh
   const addIp = (e: FormEvent) => {
     e.preventDefault()
     void run(async () => {
-      const t = await api.post<Target>('/targets', { ip: newIp })
-      await api.put(`/records/${record.id}/targets/${t.id}`)
+      const created = await api.post<Target>('/targets', { ip: newIp })
+      await api.put(`/records/${record.id}/targets/${created.id}`)
       setNewIp('')
       onChange()
     })
   }
 
   return (
-    <Card title={`타겟 (${record.targets.length})`}>
+    <Card title={t('records.targets.title', { count: record.targets.length })}>
       <ErrorBox error={error} />
       {record.targets.length === 0 ? (
-        <Empty>연결된 타겟이 없습니다. 타겟이 없으면 DNS 벤더에 이 레코드가 만들어지지 않습니다.</Empty>
+        <Empty>{t('records.targets.empty')}</Empty>
       ) : (
         <table>
           <thead>
             <tr>
-              <th>IP</th>
-              <th>상태</th>
-              <th>DNS 포함</th>
-              <th>출처</th>
+              <th>{t('records.targets.col.ip')}</th>
+              <th>{t('records.targets.col.status')}</th>
+              <th>{t('records.targets.col.serving')}</th>
+              <th>{t('records.targets.col.source')}</th>
               {!readOnly && <th />}
             </tr>
           </thead>
           <tbody>
-            {record.targets.map((t) => (
-              <tr key={t.id}>
+            {record.targets.map((tg) => (
+              <tr key={tg.id}>
                 <td>
-                  <Link to={`/targets/${t.id}`}>
-                    <code>{t.ip}</code>
+                  <Link to={`/targets/${tg.id}`}>
+                    <code>{tg.ip}</code>
                   </Link>
                 </td>
                 <td>
-                  <HealthBadge health={t.health} />
+                  <HealthBadge health={tg.health} />
                 </td>
-                <td>{t.serving ? '예' : <span className="text-danger">제외</span>}</td>
+                <td>
+                  {tg.serving ? t('records.targets.serving') : <span className="text-danger">{t('records.targets.excluded')}</span>}
+                </td>
                 <td className="muted small">
-                  {t.source_kind}
-                  {t.source_id && ` · ${t.source_id}`}
+                  {tg.source_kind}
+                  {tg.source_id && ` · ${tg.source_id}`}
                 </td>
                 {!readOnly && (
                   <td className="right">
-                    <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void unlink(t.id)}>
-                      연결 해제
+                    <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void unlink(tg.id)}>
+                      {t('records.targets.unlink')}
                     </button>
                   </td>
                 )}
@@ -183,10 +189,10 @@ function LinkedTargets({ record, onChange, readOnly }: { record: DNSRecord; onCh
         <div className="inline-forms">
           <div className="inline-form">
             <select value={selected} onChange={(e) => setSelected(e.target.value)}>
-              <option value="">기존 타겟 선택…</option>
-              {candidates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.ip} ({t.health.status})
+              <option value="">{t('records.targets.selectExisting')}</option>
+              {candidates.map((tg) => (
+                <option key={tg.id} value={tg.id}>
+                  {tg.ip} ({tg.health.status})
                 </option>
               ))}
             </select>
@@ -195,18 +201,18 @@ function LinkedTargets({ record, onChange, readOnly }: { record: DNSRecord; onCh
               disabled={!selected || busy}
               onClick={() => void link(selected).then(() => setSelected(''))}
             >
-              연결
+              {t('records.targets.link')}
             </button>
           </div>
           <form className="inline-form" onSubmit={addIp}>
             <input
               value={newIp}
               onChange={(e) => setNewIp(e.target.value)}
-              placeholder={record.type === 'A' ? '새 IPv4 (예: 203.0.113.10)' : '새 IPv6 (예: 2001:db8::1)'}
+              placeholder={record.type === 'A' ? t('records.targets.newIpv4') : t('records.targets.newIpv6')}
               required
             />
             <button className="btn" disabled={busy}>
-              IP 추가
+              {t('records.targets.addIp')}
             </button>
           </form>
         </div>

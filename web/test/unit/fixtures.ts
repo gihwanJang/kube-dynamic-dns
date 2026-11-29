@@ -39,7 +39,7 @@ export function token(over: Partial<APIToken> = {}): APIToken {
   return { id: 'k1', user_id: 'u-editor', name: 'ci', hint: 'kdd_abcd…', created_at: now, ...over }
 }
 
-/** 정상적으로 돌고 있는 동기화 현황 */
+/** Sync status of a healthy, running sync. */
 export function syncStatus(over: Partial<SyncStatus> = {}): SyncStatus {
   return {
     dry_run: false,

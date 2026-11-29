@@ -1,7 +1,7 @@
-// Package e2e는 실제 바이너리(cmd/server)를 빌드·실행해 검증한다.
+// Package e2e builds and runs the actual binary (cmd/server) to verify it.
 //
-// go test에 -test.gocoverdir가 지정되면(scripts/coverage.sh) 바이너리를 -cover로 빌드하고
-// 같은 디렉터리에 커버리지를 기록해, main 패키지까지 전체 커버리지에 합산되게 한다.
+// When go test is given -test.gocoverdir (scripts/coverage.sh), the binary is built with -cover and
+// writes coverage to the same directory, so the main package is included in the overall coverage.
 package e2e_test
 
 import (
@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code(m))
 }
 
-// build는 서버 바이너리를 임시 디렉터리에 빌드한다.
+// build builds the server binary into a temporary directory.
 func build() (func(*testing.M) int, error) {
 	out, err := exec.Command("go", "env", "GOMOD").Output()
 	if err != nil {
@@ -63,7 +63,7 @@ func build() (func(*testing.M) int, error) {
 	}, nil
 }
 
-// coverDir는 go test의 -test.gocoverdir 값을 반환한다 (없으면 "").
+// coverDir returns the value of go test's -test.gocoverdir ("" if unset).
 func coverDir() string {
 	if f := flag.Lookup("test.gocoverdir"); f != nil {
 		return f.Value.String()
@@ -73,7 +73,7 @@ func coverDir() string {
 
 func command(t *testing.T, env ...string) *exec.Cmd {
 	cmd := exec.Command(binary)
-	cmd.Dir = t.TempDir() // .env 파일이 없는 디렉터리
+	cmd.Dir = t.TempDir() // a directory without a .env file
 	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH")}, env...)
 	if d := coverDir(); d != "" {
 		cmd.Env = append(cmd.Env, "GOCOVERDIR="+d)
@@ -106,7 +106,7 @@ func TestBinaryGracefulShutdown(t *testing.T) {
 	}
 
 	testutil.NoErr(t, cmd.Process.Signal(syscall.SIGTERM))
-	testutil.NoErr(t, cmd.Wait()) // 종료 코드 0
+	testutil.NoErr(t, cmd.Wait()) // exit code 0
 }
 
 func TestBinaryExitsOnInvalidConfig(t *testing.T) {
