@@ -1,7 +1,7 @@
 // Playwright E2E용 서버. 웹 UI와 Go 바이너리를 빌드한 뒤, 빈 임시 디렉터리에서 실제 서버를 띄운다.
 // - web/.e2e/에서 실행하므로 저장소 루트의 .env 파일을 읽지 않는다. 시작할 때마다 지우므로 매번 빈 DB로 시작한다.
 //   (Playwright가 프로세스 그룹을 한꺼번에 끝내 종료 처리기가 돌지 않을 수 있어, 끝날 때가 아니라 시작할 때 지운다.)
-// - Cloudflare를 설정하지 않으므로 외부로 나가는 요청이 없다.
+// - DNS 벤더를 설정하지 않으므로 외부로 나가는 요청이 없다.
 // - E2E_SKIP_BUILD=1이면 빌드를 건너뛴다 (이미 빌드한 dist와 바이너리를 쓴다).
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'

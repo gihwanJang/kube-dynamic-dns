@@ -3,7 +3,7 @@ info:
   title: kube-dynamic-dns API
   version: 1.0.0
   description: |
-    DNS 레코드와 타겟(공인 IP), 헬스체크, 이력, DNS 벤더(Cloudflare) 레코드·동기화를 관리하는 REST API.
+    DNS 레코드와 타겟(공인 IP), 헬스체크, 이력, DNS 벤더(Cloudflare, Route 53, Google Cloud DNS, Azure DNS) 레코드·동기화를 관리하는 REST API.
 
     ## 인증
     `/api/v1` 아래는 로그인(`POST /api/v1/auth/login`)을 빼고 모두 인증이 필요하다. 두 방법 중 하나를 쓴다.

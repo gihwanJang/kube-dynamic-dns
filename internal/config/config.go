@@ -25,11 +25,35 @@ type Config struct {
 	// 0이면 이 주기 작업(헬스체크·동기화·이력 정리)을 모두 끈다.
 	HealthCheckInterval time.Duration `env:"HEALTH_CHECK_INTERVAL" envDefault:"30s" validate:"gte=0s"`
 
-	// Cloudflare DNS 설정. API Token과 Zone ID는 함께 지정해야 하며, 둘 다 비우면 Cloudflare를 쓰지 않는다.
-	CloudflareAPIToken string `env:"CLOUDFLARE_API_TOKEN" validate:"required_with=CloudflareZoneID"`
+	// DNSProviderKind는 사용할 DNS 벤더이다 (cloudflare, route53, google, azure).
+	// 비우면 CLOUDFLARE_API_TOKEN이 있을 때 cloudflare, 없으면 DNS 벤더를 쓰지 않는다 (이전 설정 호환).
+	DNSProviderKind string `env:"DNS_PROVIDER" validate:"omitempty,oneof=cloudflare route53 google azure"`
+
+	// Cloudflare DNS 설정. API Token과 Zone ID는 함께 지정해야 한다.
+	CloudflareAPIToken string `env:"CLOUDFLARE_API_TOKEN" validate:"required_with=CloudflareZoneID,required_if=DNSProviderKind cloudflare"`
 	CloudflareZoneID   string `env:"CLOUDFLARE_ZONE_ID"   validate:"required_with=CloudflareAPIToken"`
 	CloudflareBaseURL  string `env:"CLOUDFLARE_API_BASE_URL"`
 	CloudflareProxied  bool   `env:"CLOUDFLARE_PROXIED"`
+
+	// AWS Route 53 설정. 자격 증명은 AWS SDK 기본 체인(AWS_ACCESS_KEY_ID, IRSA 등)에서 읽는다.
+	Route53HostedZoneID string `env:"ROUTE53_HOSTED_ZONE_ID" validate:"required_if=DNSProviderKind route53"`
+	Route53BaseURL      string `env:"ROUTE53_API_BASE_URL"`
+
+	// Google Cloud DNS 설정. 자격 증명은 Application Default Credentials에서 읽는다.
+	GoogleProject     string `env:"GOOGLE_CLOUD_PROJECT"`
+	GoogleManagedZone string `env:"GOOGLE_DNS_MANAGED_ZONE" validate:"required_if=DNSProviderKind google"`
+	GoogleBaseURL     string `env:"GOOGLE_DNS_API_BASE_URL"`
+
+	// Azure DNS 설정. 서비스 주체 자격 증명은 AZURE_CLIENT_SECRET 또는 AZURE_FEDERATED_TOKEN_FILE(Workload Identity)이다.
+	AzureTenantID           string `env:"AZURE_TENANT_ID"            validate:"required_if=DNSProviderKind azure"`
+	AzureClientID           string `env:"AZURE_CLIENT_ID"            validate:"required_if=DNSProviderKind azure"`
+	AzureClientSecret       string `env:"AZURE_CLIENT_SECRET"`
+	AzureFederatedTokenFile string `env:"AZURE_FEDERATED_TOKEN_FILE"`
+	AzureAuthorityHost      string `env:"AZURE_AUTHORITY_HOST"`
+	AzureSubscriptionID     string `env:"AZURE_SUBSCRIPTION_ID"      validate:"required_if=DNSProviderKind azure"`
+	AzureResourceGroup      string `env:"AZURE_RESOURCE_GROUP"       validate:"required_if=DNSProviderKind azure"`
+	AzureDNSZone            string `env:"AZURE_DNS_ZONE"             validate:"required_if=DNSProviderKind azure"`
+	AzureBaseURL            string `env:"AZURE_RESOURCE_MANAGER_URL"`
 
 	// SyncDryRun이 true면 동기화가 변경을 계산해 로그로만 남기고 적용하지 않는다.
 	SyncDryRun bool `env:"SYNC_DRY_RUN"`
@@ -52,9 +76,17 @@ type Config struct {
 	MetricsEnabled bool `env:"METRICS_ENABLED" envDefault:"true"`
 }
 
-// CloudflareEnabled는 Cloudflare 설정이 지정됐는지 여부이다.
+// DNSProvider는 사용할 DNS 벤더 이름이다. DNS 벤더를 쓰지 않으면 ""이다.
+func (c *Config) DNSProvider() string {
+	if c.DNSProviderKind == "" && c.CloudflareAPIToken != "" {
+		return "cloudflare"
+	}
+	return c.DNSProviderKind
+}
+
+// CloudflareEnabled는 Cloudflare를 DNS 벤더로 쓰는지 여부이다.
 func (c *Config) CloudflareEnabled() bool {
-	return c.CloudflareAPIToken != ""
+	return c.DNSProvider() == "cloudflare"
 }
 
 var (
@@ -73,6 +105,9 @@ func Load() (*Config, error) {
 	}
 	if err := validate.Struct(cfg); err != nil {
 		return nil, fmt.Errorf("validate config: %w", err)
+	}
+	if cfg.DNSProviderKind == "azure" && cfg.AzureClientSecret == "" && cfg.AzureFederatedTokenFile == "" {
+		return nil, errors.New("validate config: AZURE_CLIENT_SECRET or AZURE_FEDERATED_TOKEN_FILE is required for azure")
 	}
 	return &cfg, nil
 }

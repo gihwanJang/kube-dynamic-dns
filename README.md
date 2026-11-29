@@ -2,7 +2,7 @@
 
 Kubernetes 환경의 Istio Gateway(노드·로드밸런서·외부 서버 IP)를 헬스체크하고, 그 결과에 따라 DNS 벤더 API로 DNS 레코드를 동적으로 갱신하는 서비스입니다.
 
-> **현재 상태:** 도메인 모델, SQLite 저장소, 유스케이스(레코드·타겟·연결 관계·헬스체크), 교체 가능한 헬스체크 어댑터(HTTP/HTTPS/TCP/gRPC), 주기 헬스체크, Cloudflare DNS 레코드 CRUD, 헬스체크 직후 Cloudflare에 반영하는 동기화, 이력 관리, REST API(OpenAPI 명세 포함), 사용자 인증·역할 기반 인가, 웹 관리 UI, 서버 수명 주기(graceful shutdown)까지 구현되어 있고 Go 코드 테스트 커버리지는 100%입니다.
+> **현재 상태:** 도메인 모델, SQLite 저장소, 유스케이스(레코드·타겟·연결 관계·헬스체크), 교체 가능한 헬스체크 어댑터(HTTP/HTTPS/TCP/gRPC), 주기 헬스체크, DNS 벤더(Cloudflare, AWS Route 53, Google Cloud DNS, Azure DNS) 레코드 CRUD, 헬스체크 직후 DNS 벤더에 반영하는 동기화, 이력 관리, REST API(OpenAPI 명세 포함), 사용자 인증·역할 기반 인가, 웹 관리 UI, 서버 수명 주기(graceful shutdown)까지 구현되어 있고 Go 코드 테스트 커버리지는 100%입니다.
 
 ## 기술 스택
 
@@ -14,6 +14,8 @@ Kubernetes 환경의 Istio Gateway(노드·로드밸런서·외부 서버 IP)를
 - **google/uuid**: 엔티티 식별자
 - **gRPC** (`google.golang.org/grpc`): gRPC Health Checking Protocol 헬스체크
 - **Cloudflare API v4**: DNS 레코드 관리 (SDK 없이 `net/http`로 직접 호출)
+- **AWS SDK for Go v2** (`service/route53`): Route 53 레코드 관리, 기본 자격 증명 체인(IRSA 등)
+- **Google Cloud DNS API v1 / Azure DNS REST API**: `net/http`로 직접 호출, 인증은 `golang.org/x/oauth2`(Application Default Credentials, Entra ID client credentials)
 - **bcrypt** (`golang.org/x/crypto`): 비밀번호 해시
 - **React 19 + Vite + TypeScript** (`web/`): 웹 관리 UI. 빌드 결과를 Go 바이너리에 임베드
 
@@ -46,7 +48,7 @@ Kubernetes 환경의 Istio Gateway(노드·로드밸런서·외부 서버 IP)를
                                └───────────▶│ port: RecordRepository, TargetRepository,   │
                                             │       AssociationRepository, ErrNotFound,   │
                                             │       HealthChecker, HealthCheckers(등록부), │
-                                            │       DNSProvider ◀── adapter/dns/cloudflare │
+                                            │       DNSProvider ◀── adapter/dns/<벤더>     │
                                             │       HistoryRepository                     │
                                             └───────────────────┬─────────────────────────┘
                                            ▼
@@ -66,7 +68,7 @@ Kubernetes 환경의 Istio Gateway(노드·로드밸런서·외부 서버 IP)를
 | Web UI | `web/` | React + Vite SPA. `web/dist`를 `go:embed`로 바이너리에 포함 (`web.Dist()`) |
 | Driven Adapter | `internal/adapter/sqlite` | SQLite 연결, 마이그레이션, 저장소 포트 구현체 |
 | Driven Adapter | `internal/adapter/healthcheck` | 헬스체크 방식별 `HealthChecker` 구현체와 기본 등록부(`Default()`) |
-| Driven Adapter | `internal/adapter/dns/<벤더>` | DNS 벤더별 `DNSProvider` 구현. 현재 `cloudflare` (`aws`, `azure`, `google` 자리 마련) |
+| Driven Adapter | `internal/adapter/dns/<벤더>` | DNS 벤더별 `DNSProvider` 구현: `cloudflare`, `route53`, `google`, `azure`. RRSet 단위 벤더는 공통 `rrset` 계층 위에서 동작 |
 | Config | `internal/config` | `.env` 파일·환경 변수 로드 및 검증 |
 | Composition Root | `internal/bootstrap` | 구성 요소 조립, HTTP 서버 기동·종료 (`Run(ctx)`) |
 | Entry point | `cmd/server` | SIGINT/SIGTERM을 컨텍스트로 바꿔 `bootstrap.Run` 호출 |
@@ -76,9 +78,9 @@ Kubernetes 환경의 Istio Gateway(노드·로드밸런서·외부 서버 IP)를
 1. `config.Load()`: `.env.<APP_ENV>` → `.env` 순서로 읽고 환경 변수를 파싱·검증
 2. Gin 엔진 생성, Trusted Proxy 설정 (IP/CIDR 형식 오류는 여기서 실패)
 3. `sqlite.Open()`: `DATA_DIR` 생성, PRAGMA(WAL, busy_timeout, foreign_keys 등) 적용, 임베드된 goose 마이그레이션 자동 실행
-4. 저장소 → 유스케이스(`app.Services`) → `AppHandler` 순으로 주입, 라우트 등록. Cloudflare 설정이 있으면 `DNSRecordService`도 생성 (기동 시 API 호출은 하지 않음)
+4. 저장소 → 유스케이스(`app.Services`) → `AppHandler` 순으로 주입, 라우트 등록. DNS 벤더(`DNS_PROVIDER`)가 설정되어 있으면 `DNSRecordService`·`SyncService`도 생성 (자격 증명 설정만 읽고, 기동 시 API 호출은 하지 않음)
    - 사용자가 한 명도 없고 `ADMIN_PASSWORD`가 있으면 첫 admin(`ADMIN_USERNAME`)을 만듦
-5. `HEALTH_CHECK_INTERVAL > 0`이면 주기 작업 루프(`Reconciler`) 시작: 헬스체크 → DNS 동기화(Cloudflare 설정 시) → 오래된 이력 정리
+5. `HEALTH_CHECK_INTERVAL > 0`이면 주기 작업 루프(`Reconciler`) 시작: 헬스체크 → DNS 동기화(DNS 벤더 설정 시) → 오래된 이력 정리
 6. `:PORT`에서 서버 시작
 7. SIGINT/SIGTERM 수신 시 주기 작업 루프를 멈추고, 최대 10초 동안 진행 중인 요청을 마무리한 뒤 종료 (graceful shutdown)
 
@@ -272,6 +274,28 @@ rec, err := services.DNSRecords.Create(ctx, domain.ProviderRecord{
 })
 ```
 
+## AWS Route 53 · Google Cloud DNS · Azure DNS
+
+`DNS_PROVIDER`로 벤더를 고릅니다. 세 벤더는 Cloudflare와 달리 레코드를 **이름+타입 묶음(RRSet)** 단위로 다루고, 값별 ID와 메모(comment)가 없습니다. 그래서 `internal/adapter/dns/rrset`이 RRSet API 위에서 `port.DNSProvider`(값 하나 = 레코드 하나)를 구현하고, 벤더 어댑터는 RRSet 조회·변경(`rrset.Backend`)만 제공합니다.
+
+- **ID:** 이름·타입·값을 base64url로 인코딩한 문자열입니다. 값이 바뀌면 ID도 바뀝니다.
+- **TTL:** RRSet의 값들은 TTL을 공유합니다. 값 하나를 만들거나 고치면 같은 RRSet 전체의 TTL이 그 값으로 바뀝니다.
+- **Comment(관리 표시):** 같은 존의 레지스트리 TXT 레코드 `_kdd-<타입>.<이름>`(와일드카드는 `_kdd-<타입>-wildcard.<나머지>`)에 값별로 저장합니다. 동기화는 이 값별 관리 표시를 보고 판단하므로, 같은 RRSet에 사람이 넣은 값은 지우지 않습니다. 레지스트리 레코드는 목록에 나오지 않고, 이 이름으로는 레코드를 만들 수 없습니다(409).
+- **값 형식:** MX는 `"<우선순위> <호스트>"`, SRV는 `"<우선순위> <가중치> <포트> <대상>"`, TXT는 따옴표 없는 원문입니다. 도메인 끝의 점은 붙이지 않습니다(어댑터가 붙이고 뗍니다).
+- 변경은 읽기 → 메모리에서 수정 → 바뀐 RRSet만 쓰기로 처리하며, 한 프로세스 안에서는 순서대로 실행됩니다.
+
+| 벤더 | 패키지 | 적용 방식 | 인증 | 필요한 권한 |
+|---|---|---|---|---|
+| AWS Route 53 | `route53` | ChangeBatch 한 번으로 원자적 적용 (UPSERT/DELETE) | AWS SDK 기본 체인: 환경 변수, EKS IRSA·Pod Identity, 공유 설정 파일, 인스턴스 역할 | `route53:ListResourceRecordSets`, `route53:ChangeResourceRecordSets` |
+| Google Cloud DNS | `google` | Change 한 번으로 원자적 적용 (deletions + additions) | Application Default Credentials: `GOOGLE_APPLICATION_CREDENTIALS`, GKE Workload Identity, 메타데이터 서버 | `roles/dns.admin` 또는 `dns.resourceRecordSets.*`·`dns.changes.create` |
+| Azure DNS | `azure` | RRSet마다 PUT/DELETE (원자적이지 않음) | Entra ID 서비스 주체: 클라이언트 비밀 또는 AKS Workload Identity(`AZURE_FEDERATED_TOKEN_FILE`) | DNS Zone의 "DNS Zone Contributor" |
+
+제약:
+
+- Route 53의 별칭(Alias) 레코드와 라우팅 정책(SetIdentifier) 레코드는 다루지 않습니다(목록에서 빠짐).
+- Azure DNS의 CNAME RRSet은 값을 하나만 가질 수 있습니다. RRSet을 다시 쓸 때 레코드 집합의 metadata는 유지되지 않습니다. SOA·CAA 등 지원하지 않는 타입은 목록에서 빠집니다.
+- 레코드 하나를 바꿀 때마다 존 전체 RRSet 목록을 조회합니다. 아주 큰 존에서는 API 호출량에 주의하세요.
+
 ## 주기 작업 (`Reconciler`)
 
 `HEALTH_CHECK_INTERVAL`마다 한 주기에 다음을 **순서대로** 실행합니다. 헬스체크 결과가 같은 주기 안에서 바로 DNS에 반영되므로, 장애가 DNS에서 빠지기까지 최대 한 주기(+ 검사 시간)가 걸립니다.
@@ -279,7 +303,7 @@ rec, err := services.DNSRecords.Create(ctx, domain.ProviderRecord{
 ```
 ┌─────────────── 한 주기 (HEALTH_CHECK_INTERVAL) ───────────────┐
 │ 1. HealthService.CheckAll  → health_status 저장, 변화 시 이력    │
-│ 2. SyncService.SyncAll     → Cloudflare 반영, 변경마다 이력       │  (Cloudflare 설정 시)
+│ 2. SyncService.SyncAll     → DNS 벤더 반영, 변경마다 이력         │  (DNS 벤더 설정 시)
 │ 3. HistoryService.Prune    → HISTORY_RETENTION 지난 이력 삭제    │  (보관 기간 > 0일 때)
 └──────────────────────────────────────────────────────────────┘
 ```
@@ -294,7 +318,7 @@ rec, err := services.DNSRecords.Create(ctx, domain.ProviderRecord{
 ```
 HealthService ──(health_status)──▶ SQLite ──Record.ServingTargets()──┐
                                                                     ▼
-Cloudflare ──ListRecords(전체)──▶ SyncService.plan ──▶ create → update → delete ──▶ Cloudflare
+DNS 벤더 ──ListRecords(전체)──▶ SyncService.plan ──▶ create → update → delete ──▶ DNS 벤더
 ```
 
 ### 안전 규칙
@@ -462,12 +486,16 @@ cd web && npm run dev        # http://localhost:5173
 
 ```
 test/
-├── testutil/          # 공용 헬퍼 (임시 DB, 실패 트리거 주입, 환경 변수 격리, 빈 포트, 가짜 Cloudflare API 서버)
+├── testutil/          # 공용 헬퍼 (임시 DB, 실패 트리거 주입, 환경 변수 격리, 빈 포트, 가짜 Cloudflare·Route 53·Cloud DNS·Azure DNS API 서버)
 ├── domain/            # Record/Target 검증 규칙, IP 정규화
 ├── config/            # 설정 우선순위, 기본값, 오류
 ├── app/               # 유스케이스 (실제 SQLite + 가짜 HealthChecker·가짜 Cloudflare). 동기화 안전 규칙, 이력 기록, 주기 작업, 로그인 잠금·세션·토큰·admin 보호 포함
 ├── adapter/
 │   ├── dns/cloudflare/ # 가짜 Cloudflare 서버로 CRUD·페이지 처리·필터·프록시·오류 처리 검증
+│   ├── dns/rrset/     # RRSet 공통 계층 (값별 ID·Comment 레지스트리·와일드카드·rdata 변환)
+│   ├── dns/route53/   # 가짜 Route 53 서버로 CRUD·페이지 처리·별칭 제외·이름 이스케이프·오류
+│   ├── dns/google/    # 가짜 Cloud DNS 서버(서비스 계정 토큰 발급 포함)로 CRUD·페이지 처리·오류
+│   ├── dns/azure/     # 가짜 ARM·Entra ID 서버로 타입별 변환·클라이언트 비밀·Workload Identity·오류
 │   ├── healthcheck/   # 실제 HTTP·HTTPS·TCP·gRPC(평문·TLS) 서버를 띄워 검사기 검증
 │   ├── http/          # REST API 전 엔드포인트 (정상·400/401/403/404/409/415/429/500/502/503), 인증·CSRF·역할, 웹 UI 서빙, OpenAPI 명세 계약 검사
 │   └── sqlite/        # 저장소 CRUD, 공유 IP 처리, 헬스 컬럼, 이력 조회·정리, 사용자·세션·토큰, 오류 경로
@@ -566,9 +594,15 @@ npm run typecheck        # 앱·테스트 타입 검사
 │   │   │   ├── doc.go
 │   │   │   ├── cloudflare/
 │   │   │   │   └── client.go            # Cloudflare API v4
-│   │   │   ├── aws/                     # (예정)
-│   │   │   ├── azure/                   # (예정)
-│   │   │   └── google/                  # (예정)
+│   │   │   ├── rrset/
+│   │   │   │   ├── provider.go          # RRSet 벤더 공통 DNSProvider (값별 ID, 레지스트리 TXT Comment)
+│   │   │   │   └── rdata.go             # 존 파일 rdata 변환 (TXT 따옴표, 끝의 점)
+│   │   │   ├── route53/
+│   │   │   │   └── client.go            # AWS Route 53 (AWS SDK v2)
+│   │   │   ├── google/
+│   │   │   │   └── client.go            # Google Cloud DNS API v1
+│   │   │   └── azure/
+│   │   │       └── client.go            # Azure DNS (ARM REST)
 │   │   ├── healthcheck/
 │   │   │   ├── doc.go                   # 패키지 개요, Default() 등록부
 │   │   │   ├── http.go                  # HTTPChecker (http/https)
@@ -661,10 +695,24 @@ curl http://localhost:58080/healthz
 | `TRUSTED_PROXIES` | 신뢰할 프록시 IP/CIDR (쉼표 구분) | 없음 (`.env.dev`는 `127.0.0.1`) | IP 또는 CIDR (서버 기동 시 Gin이 검증) |
 | `DATA_DIR` | SQLite 파일 저장 디렉터리 | `./data` | |
 | `HEALTH_CHECK_INTERVAL` | 주기 작업(헬스체크 → DNS 동기화 → 이력 정리) 주기 (Go duration, 예: `15s`, `1m`). `0`이면 모두 끔 | `30s` | 0 이상 |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API Token (Zone DNS Edit 권한) | 없음 (비우면 Cloudflare 미사용) | `CLOUDFLARE_ZONE_ID`와 함께 지정 |
+| `DNS_PROVIDER` | DNS 벤더 | 없음 (`CLOUDFLARE_API_TOKEN`이 있으면 `cloudflare`, 없으면 DNS 벤더 미사용) | `cloudflare`, `route53`, `google`, `azure` |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API Token (Zone DNS Edit 권한) | 없음 | `CLOUDFLARE_ZONE_ID`와 함께 지정. `cloudflare`면 필수 |
 | `CLOUDFLARE_ZONE_ID` | 관리할 Zone ID | 없음 | `CLOUDFLARE_API_TOKEN`과 함께 지정 |
 | `CLOUDFLARE_API_BASE_URL` | API 주소 (테스트·프록시용) | `https://api.cloudflare.com/client/v4` | |
 | `CLOUDFLARE_PROXIED` | A/AAAA/CNAME을 프록시 레코드로 생성 | `false` | `true`/`false` |
+| `ROUTE53_HOSTED_ZONE_ID` | Route 53 Hosted Zone ID | 없음 | `route53`이면 필수 |
+| `ROUTE53_API_BASE_URL` | Route 53 API 주소 (테스트·프록시용) | SDK 기본값 | |
+| `AWS_ACCESS_KEY_ID` 등 | AWS 자격 증명 (AWS SDK 표준 변수. IRSA면 `AWS_ROLE_ARN`·`AWS_WEB_IDENTITY_TOKEN_FILE`이 자동 주입) | SDK 기본 체인 | |
+| `GOOGLE_DNS_MANAGED_ZONE` | Cloud DNS Managed Zone 이름 (예: `example-com`) | 없음 | `google`이면 필수 |
+| `GOOGLE_CLOUD_PROJECT` | Managed Zone이 있는 프로젝트 | 자격 증명의 프로젝트 | 둘 다 없으면 기동 실패 |
+| `GOOGLE_APPLICATION_CREDENTIALS` | 서비스 계정 키 파일 (Workload Identity면 비움) | ADC 기본 체인 | |
+| `GOOGLE_DNS_API_BASE_URL` | Cloud DNS API 주소 (테스트·프록시용) | `https://dns.googleapis.com/dns/v1` | |
+| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` | Entra ID 테넌트·서비스 주체(앱) ID | 없음 | `azure`면 필수 |
+| `AZURE_CLIENT_SECRET` | 클라이언트 비밀 | 없음 | `azure`면 이것 또는 `AZURE_FEDERATED_TOKEN_FILE` 필수 |
+| `AZURE_FEDERATED_TOKEN_FILE` | Workload Identity 토큰 파일 (AKS 웹훅이 주입) | 없음 | |
+| `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_DNS_ZONE` | DNS Zone 위치와 이름(도메인) | 없음 | `azure`면 필수 |
+| `AZURE_AUTHORITY_HOST` | Entra ID 주소 (소버린 클라우드·테스트용) | `https://login.microsoftonline.com` | |
+| `AZURE_RESOURCE_MANAGER_URL` | ARM 주소 (소버린 클라우드·테스트용) | `https://management.azure.com` | |
 | `SYNC_DRY_RUN` | DNS 동기화 변경을 적용하지 않고 로그로만 남김 | `false` | `true`/`false` |
 | `HISTORY_RETENTION` | 이력 보관 기간. `0`이면 영구 보관 | `720h` (30일) | 0 이상 |
 | `ADMIN_USERNAME` | 사용자가 없을 때 만들 첫 admin 이름 | `admin` | |
@@ -673,7 +721,7 @@ curl http://localhost:58080/healthz
 | `COOKIE_SECURE` | 세션 쿠키를 HTTPS에서만 전송 | `false` | `APP_ENV=prod`면 `true` 필수 |
 | `METRICS_ENABLED` | `GET /metrics`(Prometheus, 인증 없음)를 엶 | `true` | `true`/`false` |
 
-> Cloudflare API Token과 `ADMIN_PASSWORD`는 비밀 값입니다. 운영용 `.env.*` 파일에 넣는다면 그 파일을 저장소에 커밋하지 마세요. 배포 환경에서는 Kubernetes Secret 등으로 주입하세요.
+> DNS 벤더 자격 증명(Cloudflare API Token, AWS Secret Access Key, Azure Client Secret, 서비스 계정 키)과 `ADMIN_PASSWORD`는 비밀 값입니다. 운영용 `.env.*` 파일에 넣는다면 그 파일을 저장소에 커밋하지 마세요. 배포 환경에서는 Kubernetes Secret 등으로 주입하세요.
 
 ## 데이터베이스
 
@@ -888,7 +936,7 @@ curl -H "Authorization: Bearer $TOKEN" $B/records
 |---|---|---|
 | GET | `/history` | 최신순. `?kind=`, `?subject_id=`, `?actor=`, `?since=`·`?until=`(RFC3339), `?limit=`(기본 100, 최대 1000) |
 
-**DNS 벤더 (Cloudflare 설정 시, 미설정이면 503)**
+**DNS 벤더 (`DNS_PROVIDER` 설정 시, 미설정이면 503)**
 
 | 메서드 | 경로 | 설명 | 성공 |
 |---|---|---|---|
@@ -956,10 +1004,10 @@ curl -H "$H" "$B/history?kind=target.health_changed&subject_id=<target-id>"
 - [x] Target / 연결 관계 유스케이스
 - [x] 교체 가능한 헬스체크 (HTTP/HTTPS/TCP/gRPC) 및 주기 실행
 - [x] DNS 벤더 포트(`DNSProvider`)와 Cloudflare 레코드 CRUD
-- [x] 동기화: `Record.ServingTargets()`를 Cloudflare 레코드에 반영 (관리 표시 기반, fail-open, dry-run)
+- [x] 동기화: `Record.ServingTargets()`를 DNS 벤더 레코드에 반영 (관리 표시 기반, fail-open, dry-run)
 - [x] 헬스체크 직후 동기화 (`Reconciler`)
 - [x] 이력 관리 (변경·헬스 변화·DNS 동기화 기록, 조회, 보관 기간)
-- [ ] 다른 DNS 벤더 어댑터 (`adapter/dns/aws`, `azure`, `google`)
+- [x] 다른 DNS 벤더 어댑터 (`adapter/dns/route53`, `google`, `azure`, 공통 `rrset` 계층)
 - [x] REST API (레코드·타겟·연결·헬스체크·이력·DNS 레코드·수동 동기화, Bearer 인증)
 - [x] OpenAPI 3.1 명세 (테스트로 실제 API와 일치 보장)
 - [x] 사용자 인증(세션·API 토큰)과 역할 기반 인가(admin/editor/viewer), 작업자 이력
