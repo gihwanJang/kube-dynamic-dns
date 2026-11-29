@@ -12,42 +12,45 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// maxBodyBytes는 요청 본문 최대 크기이다.
+// maxBodyBytes is the maximum request body size.
 const maxBodyBytes = 1 << 20
 
-// Options는 HTTP 어댑터 설정이다.
+// Options holds the HTTP adapter settings.
 type Options struct {
-	// CookieSecure는 세션 쿠키에 Secure 속성을 붙인다 (HTTPS에서만 전송). 운영에서는 true여야 한다.
+	// CookieSecure sets the Secure attribute on the session cookie (sent over HTTPS only). It must be true in production.
 	CookieSecure bool
-	// Web은 웹 UI 빌드 결과(index.html, assets/…)이다. nil이면 웹 UI를 제공하지 않는다.
+	// Web is the built web UI (index.html, assets/…). If nil, the web UI is not served.
 	Web fs.FS
-	// DisableMetrics는 GET /metrics(Prometheus)를 끈다.
+	// DisableMetrics disables GET /metrics (Prometheus).
 	DisableMetrics bool
+	// DefaultLocale is the web UI language for users without a saved preference ("" follows the browser).
+	DefaultLocale domain.Locale
 }
 
-// AppHandler는 HTTP 요청을 유스케이스(app 계층)로 전달한다.
-// 저장소(port)에 직접 의존하지 않는다.
+// AppHandler forwards HTTP requests to the use cases (the app layer).
+// It does not depend on the repositories (port) directly.
 type AppHandler struct {
 	s         app.Services
 	opts      Options
 	startTime time.Time
 }
 
-// NewAppHandler는 AppHandler를 생성한다.
+// NewAppHandler creates an AppHandler.
 func NewAppHandler(services app.Services, opts Options) *AppHandler {
 	return &AppHandler{s: services, opts: opts, startTime: time.Now()}
 }
 
-// Register는 라우트를 등록한다. 권한은 역할로 나뉜다 (admin > editor > viewer).
+// Register registers the routes. Access is split by role (admin > editor > viewer).
 //
-//	GET  /healthz, /openapi.yaml, /metrics         인증 없음 (/metrics는 끌 수 있음)
-//	POST /api/v1/auth/login                        인증 없음 (세션 쿠키 발급)
-//	/api/v1 (세션 쿠키 또는 Bearer API 토큰)
-//	  auth/me, auth/logout, auth/password, auth/tokens   로그인한 모든 사용자 (본인 것만)
-//	  GET  records, targets, history, dns/records, dns/status   viewer 이상
-//	  그 외 records, targets, dns 변경과 dns/sync         editor 이상
+//	GET  /healthz, /openapi.yaml, /metrics         no auth (/metrics can be disabled)
+//	POST /api/v1/auth/login                        no auth (issues the session cookie)
+//	GET  /api/v1/config                            no auth (public UI settings such as the default locale)
+//	/api/v1 (session cookie or Bearer API token)
+//	  auth/me, auth/logout, auth/password, auth/locale, auth/tokens   any logged-in user (own resources only)
+//	  GET  records, targets, history, dns/records, dns/status   viewer or higher
+//	  other records, targets, dns changes and dns/sync         editor or higher
 //	  users                                              admin
-//	그 외 경로                                     웹 UI (SPA)
+//	all other paths                                web UI (SPA)
 func (h *AppHandler) Register(r *gin.Engine) {
 	r.Use(securityHeaders)
 	r.GET("/healthz", h.health)
@@ -59,12 +62,14 @@ func (h *AppHandler) Register(r *gin.Engine) {
 
 	api := r.Group("/api/v1", limitBody)
 	api.POST("/auth/login", h.login)
+	api.GET("/config", h.publicConfig)
 
-	// 로그인한 모든 사용자 (viewer 이상)
+	// Any logged-in user (viewer or higher)
 	view := api.Group("", h.authenticate)
 	view.GET("/auth/me", h.me)
 	view.POST("/auth/logout", h.logout)
 	view.PUT("/auth/password", h.changePassword)
+	view.PUT("/auth/locale", h.setLocale)
 	view.GET("/auth/tokens", h.listTokens)
 	view.POST("/auth/tokens", h.createToken)
 	view.DELETE("/auth/tokens/:id", h.revokeToken)
@@ -77,7 +82,7 @@ func (h *AppHandler) Register(r *gin.Engine) {
 	view.GET("/targets/:id/records", h.listTargetRecords)
 	view.GET("/history", h.listHistory)
 
-	// editor 이상
+	// editor or higher
 	edit := view.Group("", requireRole(domain.RoleEditor))
 	edit.POST("/records", h.createRecord)
 	edit.PUT("/records/:id", h.updateRecord)
@@ -91,7 +96,7 @@ func (h *AppHandler) Register(r *gin.Engine) {
 	edit.DELETE("/targets/:id/health-check", h.clearHealthCheck)
 	edit.POST("/targets/:id/health-check/run", h.runHealthCheck)
 
-	// DNS 벤더 (설정 시)
+	// DNS provider (when configured)
 	dnsView := view.Group("/dns", h.requireDNS)
 	dnsView.GET("/status", h.dnsStatus)
 	dnsView.GET("/records", h.listDNSRecords)
@@ -128,11 +133,22 @@ func limitBody(c *gin.Context) {
 	c.Next()
 }
 
-// requireDNS는 DNS 벤더가 설정되지 않았으면 503을 반환한다.
+// requireDNS returns 503 if no DNS provider is configured.
 func (h *AppHandler) requireDNS(c *gin.Context) {
 	if h.s.DNSRecords == nil || h.s.Sync == nil {
-		c.AbortWithStatusJSON(http.StatusServiceUnavailable, errorBody{Error: "dns provider is not configured"})
+		respond(c, http.StatusServiceUnavailable, codeProviderNotConfigured, "dns provider is not configured")
 		return
 	}
 	c.Next()
+}
+
+// publicConfigDTO is the response of GET /api/v1/config.
+type publicConfigDTO struct {
+	DefaultLocale domain.Locale   `json:"default_locale"`
+	Locales       []domain.Locale `json:"locales"`
+}
+
+// publicConfig returns settings the web UI needs before login, such as the default language.
+func (h *AppHandler) publicConfig(c *gin.Context) {
+	c.JSON(http.StatusOK, publicConfigDTO{DefaultLocale: h.opts.DefaultLocale, Locales: domain.Locales})
 }

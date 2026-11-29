@@ -20,9 +20,9 @@ import (
 	apispec "kube-dynamic-dns/api"
 )
 
-// 이 파일은 api/openapi.yaml이 실제 API와 일치하는지 확인한다.
-//   - 등록된 라우트와 명세의 경로·메서드가 서로 빠짐없이 대응하는지 (TestOpenAPIRoutes)
-//   - 테스트에서 보낸 모든 요청의 응답 상태·본문이 명세에 있는지 (api.call → checkContract)
+// This file verifies that api/openapi.yaml matches the actual API.
+//   - registered routes and the spec's paths/methods correspond one-to-one (TestOpenAPIRoutes)
+//   - the status and body of every response to a request sent by the tests are in the spec (api.call → checkContract)
 
 type object = map[string]any
 
@@ -83,7 +83,7 @@ func TestOpenAPIRoutes(t *testing.T) {
 	}
 }
 
-// 모든 $ref가 존재하는 컴포넌트를 가리키는지 확인한다.
+// TestOpenAPIRefs verifies that every $ref points to an existing component.
 func TestOpenAPIRefs(t *testing.T) {
 	s := spec(t)
 	var walk func(v any)
@@ -109,7 +109,7 @@ func TestOpenAPIRefs(t *testing.T) {
 
 func TestOpenAPIServed(t *testing.T) {
 	a := newAPI(t)
-	a.token = "" // 인증 없이 열려 있어야 한다
+	a.token = "" // must be open without auth
 	req := httptest.NewRequest("GET", "/openapi.yaml", nil)
 	w := httptest.NewRecorder()
 	a.engine.ServeHTTP(w, req)
@@ -119,7 +119,7 @@ func TestOpenAPIServed(t *testing.T) {
 	checkContract(t, "GET", "/openapi.yaml", w)
 }
 
-// checkContract는 응답 상태와 본문이 명세에 정의되어 있는지 확인한다.
+// checkContract verifies that the response status and body are defined in the spec.
 func checkContract(t *testing.T, method, path string, w *httptest.ResponseRecorder) {
 	t.Helper()
 	s := spec(t)
@@ -147,7 +147,7 @@ func checkContract(t *testing.T, method, path string, w *httptest.ResponseRecord
 	}
 	media, ok := content["application/json"].(object)
 	if !ok {
-		return // JSON이 아닌 응답(YAML 명세)은 본문 구조를 검사하지 않는다
+		return // the body structure of non-JSON responses (the YAML spec) is not checked
 	}
 	var body any
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
@@ -159,8 +159,8 @@ func checkContract(t *testing.T, method, path string, w *httptest.ResponseRecord
 	}
 }
 
-// operation은 요청 경로에 맞는 명세 경로 템플릿을 찾아 operation을 반환한다.
-// 고정 세그먼트가 많은 템플릿을 우선한다.
+// operation finds the spec path template matching the request path and returns its operation.
+// Templates with more fixed segments take precedence.
 func operation(s object, method, path string) (object, error) {
 	reqSegs := strings.Split(path, "/")
 	var best object
@@ -225,8 +225,8 @@ func deref(s object, node object) (object, error) {
 	}
 }
 
-// validate는 명세에서 쓰는 JSON Schema 부분집합(type, properties, required,
-// additionalProperties: false, items, enum, const, format uuid/date-time)으로 값을 검사한다.
+// validate checks a value against the JSON Schema subset used by the spec (type, properties, required,
+// additionalProperties: false, items, enum, const, format uuid/date-time).
 func validate(s object, v any, schema object, at string) []string {
 	schema, err := deref(s, schema)
 	if err != nil {

@@ -43,6 +43,7 @@ Configure the service with environment variables or a `.env.<APP_ENV>` file. Var
 | `ADMIN_PASSWORD` | First admin password. Ignored if users already exist | None (development value in `.env.dev`) | At least 8 characters (otherwise startup fails) |
 | `SESSION_TTL` | Web login session lifetime | `12h` | Greater than 0 |
 | `COOKIE_SECURE` | Send the session cookie over HTTPS only | `false` | Must be `true` when `APP_ENV=prod` |
+| `DEFAULT_LOCALE` | Web UI language for users without a saved preference. Empty follows the browser language | empty | `en`, `ko` |
 | `METRICS_ENABLED` | Expose `GET /metrics` (Prometheus, no authentication) | `true` | `true`/`false` |
 
 > DNS vendor credentials (Cloudflare API Token, AWS Secret Access Key, Azure Client Secret, service account key) and `ADMIN_PASSWORD` are secrets. If you put them in a production `.env.*` file, do not commit that file to the repository. In deployed environments, inject them with a Kubernetes Secret or similar.

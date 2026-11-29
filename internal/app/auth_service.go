@@ -20,20 +20,20 @@ import (
 )
 
 var (
-	// ErrUnauthenticated는 자격 증명(비밀번호·세션·토큰)이 없거나 유효하지 않을 때 반환된다.
+	// ErrUnauthenticated is returned when credentials (password, session, or token) are missing or invalid.
 	ErrUnauthenticated = errors.New("unauthenticated")
-	// ErrTooManyAttempts는 로그인 실패가 너무 많아 잠시 로그인을 막을 때 반환된다.
+	// ErrTooManyAttempts is returned when login is temporarily blocked after too many failed attempts.
 	ErrTooManyAttempts = errors.New("too many failed login attempts, try again later")
 )
 
-// AuthOptions는 인증 설정이다. 0 값은 기본값을 쓴다.
+// AuthOptions holds the authentication settings. Zero values use the defaults.
 type AuthOptions struct {
-	SessionTTL       time.Duration // 세션 유효 기간 (기본 12h)
-	BcryptCost       int           // 비밀번호 해시 비용 (기본 bcrypt.DefaultCost)
-	MaxLoginFailures int           // 잠금 전 허용하는 연속 실패 수 (기본 5)
-	LoginLockout     time.Duration // 실패 집계 구간이자 잠금 시간 (기본 15m)
-	// MaxTrackedUsernames를 넘으면 구간이 지난 실패 기록을 정리한다 (기본 10000).
-	// 임의 사용자 이름으로 메모리를 채우는 것을 막는다.
+	SessionTTL       time.Duration // Session lifetime (default 12h)
+	BcryptCost       int           // Password hashing cost (default bcrypt.DefaultCost)
+	MaxLoginFailures int           // Consecutive failures allowed before lockout (default 5)
+	LoginLockout     time.Duration // Failure counting window and lockout duration (default 15m)
+	// MaxTrackedUsernames is the threshold above which expired failure records are pruned (default 10000).
+	// This prevents filling memory with arbitrary usernames.
 	MaxTrackedUsernames int
 }
 
@@ -56,11 +56,11 @@ func (o AuthOptions) withDefaults() AuthOptions {
 	return o
 }
 
-// tokenTouchInterval보다 자주 쓰인 API 토큰은 마지막 사용 시각을 다시 기록하지 않는다 (쓰기 줄이기).
+// tokenTouchInterval is the minimum interval between last-used updates for an API token (to reduce writes).
 const tokenTouchInterval = time.Minute
 
-// AuthService는 로그인·세션·API 토큰·본인 비밀번호 변경 유스케이스를 제공한다.
-// 권한(역할) 확인은 호출하는 어댑터가 domain.Role.Allows로 한다.
+// AuthService provides the use cases for login, sessions, API tokens, and changing one's own password.
+// Role authorization is done by the calling adapter with domain.Role.Allows.
 type AuthService struct {
 	users    port.UserRepository
 	sessions port.SessionRepository
@@ -73,7 +73,7 @@ type AuthService struct {
 	dummyHash []byte
 }
 
-// NewAuthService는 AuthService를 생성한다.
+// NewAuthService creates an AuthService.
 func NewAuthService(users port.UserRepository, sessions port.SessionRepository, tokens port.APITokenRepository,
 	history port.HistoryRepository, opts AuthOptions) *AuthService {
 	opts = opts.withDefaults()
@@ -84,20 +84,20 @@ func NewAuthService(users port.UserRepository, sessions port.SessionRepository, 
 	}
 }
 
-// SessionTTL은 세션 유효 기간이다 (쿠키 만료에 쓴다).
+// SessionTTL returns the session lifetime (used for cookie expiry).
 func (s *AuthService) SessionTTL() time.Duration {
 	return s.opts.SessionTTL
 }
 
-// LoginResult는 로그인 결과이다. Token은 쿠키로 보낼 세션 토큰 원문이다.
+// LoginResult is the result of a login. Token is the raw session token to send as a cookie.
 type LoginResult struct {
 	User    *domain.User
 	Session *domain.Session
 	Token   string
 }
 
-// Login은 비밀번호를 확인하고 세션을 만든다.
-// 사용자가 없거나 비밀번호가 틀리거나 비활성이면 모두 ErrUnauthenticated를 반환한다 (계정 존재 여부를 드러내지 않는다).
+// Login verifies the password and creates a session.
+// It returns ErrUnauthenticated whether the user does not exist, the password is wrong, or the user is disabled (so account existence is not revealed).
 func (s *AuthService) Login(ctx context.Context, username, password string) (*LoginResult, error) {
 	name := domain.NormalizeUsername(username)
 	now := time.Now().UTC()
@@ -112,7 +112,7 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (*Lo
 	reason := ""
 	switch {
 	case user == nil:
-		// 없는 사용자도 같은 시간이 걸리도록 해시 비교를 한다.
+		// Compare a hash even for unknown users so that it takes the same time.
 		_ = bcrypt.CompareHashAndPassword(s.dummy(), []byte(password))
 		reason = "unknown user"
 	case bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil:
@@ -149,12 +149,12 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (*Lo
 	return &LoginResult{User: user, Session: session, Token: token}, nil
 }
 
-// Logout은 세션을 지운다. 없는 세션이어도 오류가 아니다.
+// Logout deletes the session. A missing session is not an error.
 func (s *AuthService) Logout(ctx context.Context, token string) error {
 	return s.sessions.Delete(ctx, hashToken(token))
 }
 
-// AuthenticateSession은 세션 토큰으로 사용자를 찾는다. 만료된 세션은 지운다.
+// AuthenticateSession finds the user for a session token. Expired sessions are deleted.
 func (s *AuthService) AuthenticateSession(ctx context.Context, token string) (*domain.User, *domain.Session, error) {
 	session, err := s.sessions.Get(ctx, hashToken(token))
 	if err != nil {
@@ -173,7 +173,7 @@ func (s *AuthService) AuthenticateSession(ctx context.Context, token string) (*d
 	return user, session, nil
 }
 
-// AuthenticateToken은 API 토큰 원문으로 사용자를 찾고 마지막 사용 시각을 기록한다.
+// AuthenticateToken finds the user for a raw API token and records its last-used time.
 func (s *AuthService) AuthenticateToken(ctx context.Context, raw string) (*domain.User, *domain.APIToken, error) {
 	if !strings.HasPrefix(raw, domain.APITokenPrefix) {
 		return nil, nil, ErrUnauthenticated
@@ -210,7 +210,7 @@ func (s *AuthService) activeUser(ctx context.Context, id uuid.UUID) (*domain.Use
 	return user, nil
 }
 
-// ChangePassword는 요청한 사용자(ctx)의 비밀번호를 바꾸고, keepSessionToken을 뺀 나머지 세션을 모두 끊는다.
+// ChangePassword changes the password of the requesting user (ctx) and terminates all of their sessions except keepSessionToken.
 func (s *AuthService) ChangePassword(ctx context.Context, current, next, keepSessionToken string) error {
 	actor := ActorFrom(ctx)
 	if actor == nil {
@@ -241,8 +241,30 @@ func (s *AuthService) ChangePassword(ctx context.Context, current, next, keepSes
 	return nil
 }
 
-// CreateToken은 요청한 사용자(ctx)의 API 토큰을 발급하고 원문을 반환한다. ttl이 0이면 만료 없음.
-// 원문은 이때만 알 수 있다.
+// SetLocale saves the requesting user's (ctx) preferred UI language and returns the updated user.
+// An empty locale clears the preference.
+func (s *AuthService) SetLocale(ctx context.Context, locale domain.Locale) (*domain.User, error) {
+	actor := ActorFrom(ctx)
+	if actor == nil {
+		return nil, ErrUnauthenticated
+	}
+	if err := domain.CheckLocale(locale); err != nil {
+		return nil, invalid(err)
+	}
+	user, err := s.users.GetByID(ctx, actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	user.Locale = locale
+	user.UpdatedAt = time.Now().UTC()
+	if err := s.users.Update(ctx, user); err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
+// CreateToken issues an API token for the requesting user (ctx) and returns the raw token. A ttl of 0 means no expiry.
+// The raw token is only available at this point.
 func (s *AuthService) CreateToken(ctx context.Context, name string, ttl time.Duration) (*domain.APIToken, string, error) {
 	actor := ActorFrom(ctx)
 	if actor == nil {
@@ -274,7 +296,7 @@ func (s *AuthService) CreateToken(ctx context.Context, name string, ttl time.Dur
 	return token, raw, nil
 }
 
-// ListTokens는 요청한 사용자(ctx)의 API 토큰 목록이다.
+// ListTokens returns the API tokens of the requesting user (ctx).
 func (s *AuthService) ListTokens(ctx context.Context) ([]*domain.APIToken, error) {
 	actor := ActorFrom(ctx)
 	if actor == nil {
@@ -283,7 +305,7 @@ func (s *AuthService) ListTokens(ctx context.Context) ([]*domain.APIToken, error
 	return s.tokens.ListByUser(ctx, actor.ID)
 }
 
-// RevokeToken은 요청한 사용자(ctx)의 토큰을 폐기한다. 다른 사용자의 토큰은 없는 것으로 취급한다.
+// RevokeToken revokes a token of the requesting user (ctx). Tokens of other users are treated as nonexistent.
 func (s *AuthService) RevokeToken(ctx context.Context, id uuid.UUID) error {
 	actor := ActorFrom(ctx)
 	if actor == nil {
@@ -303,16 +325,16 @@ func (s *AuthService) RevokeToken(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// dummy는 없는 사용자 로그인 시 비교할 해시이다 (응답 시간으로 계정 존재 여부를 알 수 없게).
+// dummy returns the hash compared against on logins for unknown users (so response time does not reveal whether an account exists).
 func (s *AuthService) dummy() []byte {
 	s.dummyOnce.Do(func() {
-		// 비용 설정이 잘못돼 실패하면 nil이 되어 비교가 즉시 실패할 뿐이다.
+		// If a bad cost setting makes this fail, the hash is nil and the comparison simply fails immediately.
 		s.dummyHash, _ = bcrypt.GenerateFromPassword([]byte("dummy-password"), s.opts.BcryptCost)
 	})
 	return s.dummyHash
 }
 
-// unauthenticated는 저장소에서 찾지 못한 경우를 ErrUnauthenticated로 바꾼다. 그 외 오류는 그대로 둔다.
+// unauthenticated converts a not-found error from the repository into ErrUnauthenticated. Other errors are returned unchanged.
 func unauthenticated(err error) error {
 	if errors.Is(err, port.ErrNotFound) {
 		return ErrUnauthenticated
@@ -320,13 +342,13 @@ func unauthenticated(err error) error {
 	return err
 }
 
-// hashToken은 세션·API 토큰 원문의 저장용 해시이다. 원문은 충분히 무작위라 솔트가 필요 없다.
+// hashToken returns the storage hash of a raw session or API token. Raw tokens are random enough that no salt is needed.
 func hashToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
 }
 
-// hashPassword는 비밀번호 규칙을 확인하고 bcrypt 해시를 만든다.
+// hashPassword checks the password rules and produces a bcrypt hash.
 func hashPassword(password string, cost int) (string, error) {
 	if err := domain.ValidatePassword(password); err != nil {
 		return "", invalid(err)
@@ -338,8 +360,8 @@ func hashPassword(password string, cost int) (string, error) {
 	return string(hash), nil
 }
 
-// loginLimiter는 사용자 이름별 로그인 실패를 세어 window 동안 max번 실패하면 잠근다.
-// 프로세스 메모리에만 두므로 재시작하면 초기화된다.
+// loginLimiter counts failed logins per username and locks after max failures within window.
+// It is kept only in process memory, so it resets on restart.
 type loginLimiter struct {
 	mu         sync.Mutex
 	max        int
@@ -353,7 +375,7 @@ type loginAttempts struct {
 	first time.Time
 }
 
-// current는 name의 유효한(구간이 지나지 않은) 기록이다. mu를 잡고 호출한다.
+// current returns the valid (not yet expired) record for name. Call with mu held.
 func (l *loginLimiter) current(name string, now time.Time) *loginAttempts {
 	e := l.entries[name]
 	if e != nil && now.Sub(e.first) >= l.window {
@@ -377,7 +399,7 @@ func (l *loginLimiter) fail(name string, now time.Time) {
 	if e == nil {
 		if len(l.entries) >= l.maxEntries {
 			for k := range l.entries {
-				l.current(k, now) // 구간이 지난 항목 정리
+				l.current(k, now) // Prune entries whose window has passed
 			}
 		}
 		e = &loginAttempts{first: now}

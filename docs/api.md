@@ -4,7 +4,7 @@ Authentication, endpoints, and request/response formats for the `/api/v1` REST A
 
 ## REST API
 
-All APIs live under `/api/v1` and exchange JSON. Only `GET /healthz` (server health), `GET /openapi.yaml` (API specification), `GET /metrics` (Prometheus metrics), and `POST /api/v1/auth/login` are open without authentication. For authentication methods and roles, see [Authentication and authorization](auth.md).
+All APIs live under `/api/v1` and exchange JSON. Only `GET /healthz` (server health), `GET /openapi.yaml` (API specification), `GET /metrics` (Prometheus metrics), and `POST /api/v1/auth/login`, and `GET /api/v1/config` (public UI settings such as the default language) are open without authentication. For authentication methods and roles, see [Authentication and authorization](auth.md).
 
 ### OpenAPI specification
 
@@ -25,7 +25,7 @@ If you change the API, update `api/openapi.yaml` as well, or the tests will fail
 
 ### Authentication
 
-For automation, use an API token. Issue one from "내 계정" (My account) in the web UI, or call the API with a login session.
+For automation, use an API token. Issue one from **My account** in the web UI, or call the API with a login session.
 
 ```bash
 B=http://localhost:58080/api/v1
@@ -52,6 +52,7 @@ The minimum required role is noted in parentheses. Reads (GET) require viewer; c
 | POST | `/auth/logout` | Log out (deletes the session, expires the cookie) | 204 |
 | GET | `/auth/me` | Current user, authentication method, and `csrf_token` (for sessions) | 200 |
 | PUT | `/auth/password` | Change your own password `{"current_password","new_password"}`. Other sessions are terminated | 204 |
+| PUT | `/auth/locale` | Set your own UI language `{"locale"}` (`en`, `ko`, or `""` to clear) | 200 |
 | GET | `/auth/tokens` | List your API tokens (secrets not included) | 200 |
 | POST | `/auth/tokens` | Issue `{"name","expires_in"}` → `{"token", "secret"}` | 201 |
 | DELETE | `/auth/tokens/{id}` | Revoke your token (another user's token returns 404) | 204 |
@@ -117,7 +118,7 @@ The minimum required role is noted in parentheses. Reads (GET) require viewer; c
 ### Request and response format
 
 - List responses are `{"items": [...]}` (`[]` when empty).
-- Error responses are `{"error": "message"}`.
+- Error responses are `{"error": "message", "code": "not_found"}`. `error` is an English detail message; `code` is a stable identifier (`invalid_argument`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `no_health_check`, `too_many_attempts`, `unsupported_media_type`, `provider_not_configured`, `upstream`, `internal`) that clients use to show a localized message.
 - `timeout` in a health check spec is a Go duration string (for example, `"500ms"`, `"5s"`).
 - `serving` in a target response indicates whether the target is included in DNS (`true` unless `unhealthy`).
 - Request bodies are limited to 1MB.

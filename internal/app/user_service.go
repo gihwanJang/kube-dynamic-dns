@@ -16,18 +16,18 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// UserService는 사용자 관리(admin) 유스케이스를 제공한다.
-// 활성 admin이 한 명도 남지 않게 되는 변경과 자기 자신의 역할 변경·비활성화·삭제는 거부한다.
+// UserService provides the user management (admin) use cases.
+// It rejects changes that would leave no active admin, as well as changing one's own role, disabling oneself, or deleting oneself.
 type UserService struct {
 	users    port.UserRepository
 	sessions port.SessionRepository
 	history  port.HistoryRepository
 	cost     int
 
-	mu sync.Mutex // admin 수 확인과 변경 사이에 다른 변경이 끼지 않도록 직렬화
+	mu sync.Mutex // Serializes so no other change slips in between counting admins and changing them
 }
 
-// NewUserService는 UserService를 생성한다. bcryptCost가 0이면 bcrypt.DefaultCost를 쓴다.
+// NewUserService creates a UserService. A bcryptCost of 0 uses bcrypt.DefaultCost.
 func NewUserService(users port.UserRepository, sessions port.SessionRepository, history port.HistoryRepository, bcryptCost int) *UserService {
 	if bcryptCost == 0 {
 		bcryptCost = bcrypt.DefaultCost
@@ -35,17 +35,17 @@ func NewUserService(users port.UserRepository, sessions port.SessionRepository, 
 	return &UserService{users: users, sessions: sessions, history: history, cost: bcryptCost}
 }
 
-// List는 사용자를 이름순으로 조회한다.
+// List returns users ordered by name.
 func (s *UserService) List(ctx context.Context) ([]*domain.User, error) {
 	return s.users.List(ctx)
 }
 
-// Get은 ID로 사용자를 조회한다.
+// Get returns a user by ID.
 func (s *UserService) Get(ctx context.Context, id uuid.UUID) (*domain.User, error) {
 	return s.users.GetByID(ctx, id)
 }
 
-// Create는 사용자를 만든다. 같은 이름이 있으면 port.ErrConflict를 감싸 반환한다.
+// Create creates a user. If the name already exists, it returns an error wrapping port.ErrConflict.
 func (s *UserService) Create(ctx context.Context, username, password string, role domain.Role) (*domain.User, error) {
 	user := domain.NewUser(username, role)
 	if err := user.Validate(); err != nil {
@@ -63,14 +63,14 @@ func (s *UserService) Create(ctx context.Context, username, password string, rol
 	return user, nil
 }
 
-// UserUpdate는 사용자 변경 내용이다. nil 필드는 바꾸지 않는다.
+// UserUpdate describes changes to a user. nil fields are left unchanged.
 type UserUpdate struct {
 	Role     *domain.Role
 	Disabled *bool
-	Password *string // 관리자의 비밀번호 재설정
+	Password *string // Password reset by an admin
 }
 
-// Update는 역할·활성 상태·비밀번호를 바꾼다. 비활성화하거나 비밀번호를 재설정하면 그 사용자의 세션을 모두 끊는다.
+// Update changes the role, active state, and password. Disabling the user or resetting the password terminates all of that user's sessions.
 func (s *UserService) Update(ctx context.Context, id uuid.UUID, in UserUpdate) (*domain.User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -128,7 +128,7 @@ func (s *UserService) Update(ctx context.Context, id uuid.UUID, in UserUpdate) (
 	return user, nil
 }
 
-// Delete는 사용자와 그 세션·API 토큰을 삭제한다.
+// Delete deletes the user along with their sessions and API tokens.
 func (s *UserService) Delete(ctx context.Context, id uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -152,8 +152,8 @@ func (s *UserService) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// EnsureAdmin은 사용자가 한 명도 없고 password가 있으면 admin을 만든다. 만들었으면 true.
-// 처음 기동할 때 로그인할 수 있는 계정을 준비한다. 사용자도 password도 없으면 경고 로그만 남긴다.
+// EnsureAdmin creates an admin if there are no users and password is set. It returns true if one was created.
+// It provides an account to log in with on first startup. If there are no users and no password, it only logs a warning.
 func (s *UserService) EnsureAdmin(ctx context.Context, username, password string) (bool, error) {
 	n, err := s.users.Count(ctx)
 	if err != nil || n > 0 {
@@ -169,7 +169,7 @@ func (s *UserService) EnsureAdmin(ctx context.Context, username, password string
 	return true, nil
 }
 
-// keepAnAdmin은 대상 admin을 빼도 활성 admin이 남는지 확인한다.
+// keepAnAdmin checks that an active admin remains even without the target admin.
 func (s *UserService) keepAnAdmin(ctx context.Context) error {
 	n, err := s.users.CountActiveAdmins(ctx)
 	if err != nil {

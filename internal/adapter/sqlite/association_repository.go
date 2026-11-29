@@ -11,12 +11,12 @@ import (
 	"github.com/google/uuid"
 )
 
-// associationRepository는 port.AssociationRepository 인터페이스를 SQLite로 구현한다.
+// associationRepository implements the port.AssociationRepository interface with SQLite.
 type associationRepository struct {
 	db *sql.DB
 }
 
-// NewAssociationRepository는 SQLite 기반 AssociationRepository를 생성한다.
+// NewAssociationRepository creates a SQLite-backed AssociationRepository.
 func NewAssociationRepository(db *sql.DB) port.AssociationRepository {
 	return &associationRepository{db: db}
 }
@@ -58,7 +58,7 @@ func (r *associationRepository) ReplaceTargets(ctx context.Context, recordID uui
 	})
 }
 
-// link는 레코드와 타겟을 연결한다. 이미 연결돼 있으면 무시한다.
+// link links a record and a target. It is a no-op if they are already linked.
 func link(ctx context.Context, q querier, recordID uuid.UUID, targetID uuid.UUID) error {
 	_, err := q.ExecContext(ctx,
 		`INSERT OR IGNORE INTO record_targets (id, record_id, target_id, created_at) VALUES (?, ?, ?, ?)`,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { errorMessage } from './api'
+import { useI18n } from './i18n'
 
 export interface Resource<T> {
   data: T | undefined
@@ -8,8 +8,9 @@ export interface Resource<T> {
   reload: () => void
 }
 
-/** load를 실행해 결과를 상태로 들고 있는다. deps가 바뀌거나 reload를 부르면 다시 불러온다. */
+/** useResource runs load and keeps its result in state. It loads again when deps change or reload is called. */
 export function useResource<T>(load: () => Promise<T>, deps: unknown[]): Resource<T> {
+  const { formatError } = useI18n()
   const [data, setData] = useState<T>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -24,7 +25,7 @@ export function useResource<T>(load: () => Promise<T>, deps: unknown[]): Resourc
         setData(d)
         setError('')
       })
-      .catch((err) => alive && setError(errorMessage(err)))
+      .catch((err) => alive && setError(formatError(err)))
       .finally(() => alive && setLoading(false))
     return () => {
       alive = false
@@ -36,8 +37,9 @@ export function useResource<T>(load: () => Promise<T>, deps: unknown[]): Resourc
   return { data, error, loading, reload }
 }
 
-/** 비동기 작업을 실행하며 진행 중 상태와 오류를 관리한다. 성공하면 true. */
+/** useAction runs async actions and tracks the busy state and error. run returns true on success. */
 export function useAction() {
+  const { formatError } = useI18n()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -48,12 +50,12 @@ export function useAction() {
       await fn()
       return true
     } catch (err) {
-      setError(errorMessage(err))
+      setError(formatError(err))
       return false
     } finally {
       setBusy(false)
     }
-  }, [])
+  }, [formatError])
 
   return { busy, error, setError, run }
 }

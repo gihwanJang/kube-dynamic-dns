@@ -57,8 +57,8 @@ func TestRecordCRUD(t *testing.T) {
 	}
 }
 
-// 같은 IP를 공유하는 두 번째 레코드를 저장해도
-// 기존 타겟 ID가 유지되고 첫 번째 레코드의 연결이 깨지지 않아야 한다.
+// Saving a second record that shares the same IP must
+// keep the existing target ID and not break the first record's links.
 func TestRecordSharedTargetKeepsExistingID(t *testing.T) {
 	db := testutil.OpenDB(t)
 	repo := sqlite.NewRecordRepository(db)
@@ -82,7 +82,7 @@ func TestRecordSharedTargetKeepsExistingID(t *testing.T) {
 		}
 	}
 
-	// Update로 같은 IP를 다시 넣어도 동일하게 동작해야 한다.
+	// Re-adding the same IP via Update must behave the same way.
 	r1.Targets = []domain.Target{*domain.NewTarget("203.0.113.10", domain.SourceKindK8sNode, "node-a")}
 	testutil.NoErr(t, repo.Update(ctx, r1))
 	if r1.Targets[0].ID != originalID {
@@ -142,7 +142,7 @@ func TestRecordCreateErrors(t *testing.T) {
 		existing := newARecord("a.example.com", "203.0.113.10")
 		testutil.NoErr(t, repo.Create(ctx, existing))
 
-		// 다른 IP인데 기존 타겟과 같은 ID → PK 충돌
+		// different IP but same ID as an existing target → PK conflict
 		rec := newARecord("b.example.com", "203.0.113.20")
 		rec.Targets[0].ID = existing.Targets[0].ID
 		testutil.MustErr(t, repo.Create(ctx, rec))
@@ -202,7 +202,7 @@ func TestRecordCorruptData(t *testing.T) {
 		testutil.MustErr(t, err)
 	})
 
-	// 레코드 자체는 정상이지만 연결된 타겟 데이터가 깨진 경우
+	// the record itself is fine but its linked target data is corrupted
 	for _, tc := range []struct{ name, targetID, createdAt string }{
 		{"invalid target id", "bad-uuid", ts},
 		{"invalid target time", "22222222-2222-2222-2222-222222222222", "yesterday"},

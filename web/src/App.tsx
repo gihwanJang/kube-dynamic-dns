@@ -1,8 +1,9 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { api } from './api'
 import { useAuth } from './auth'
-import { RoleBadge } from './components/ui'
+import { LocaleSelect, RoleBadge } from './components/ui'
 import { useResource } from './hooks'
+import { useI18n } from './i18n'
 import { AccountPage } from './pages/Account'
 import { DnsPage } from './pages/Dns'
 import { HistoryPage } from './pages/History'
@@ -16,8 +17,9 @@ import type { SyncStatus } from './types'
 
 export function App() {
   const { user, loading, logout, can } = useAuth()
+  const { t } = useI18n()
 
-  if (loading) return <div className="splash">불러오는 중…</div>
+  if (loading) return <div className="splash">{t('app.loading')}</div>
   if (!user) return <LoginPage />
 
   return (
@@ -28,19 +30,20 @@ export function App() {
           <span>kube-dynamic-dns</span>
         </div>
         <nav>
-          <NavLink to="/records">레코드</NavLink>
-          <NavLink to="/targets">타겟</NavLink>
+          <NavLink to="/records">{t('nav.records')}</NavLink>
+          <NavLink to="/targets">{t('nav.targets')}</NavLink>
           <DnsNavLink />
-          <NavLink to="/history">이력</NavLink>
-          {can('admin') && <NavLink to="/users">사용자</NavLink>}
+          <NavLink to="/history">{t('nav.history')}</NavLink>
+          {can('admin') && <NavLink to="/users">{t('nav.users')}</NavLink>}
         </nav>
         <div className="sidebar-footer">
           <NavLink to="/account" className="account-link">
             <span>{user.username}</span>
             <RoleBadge role={user.role} />
           </NavLink>
+          <LocaleSelect />
           <button className="btn btn-ghost btn-sm" onClick={() => void logout()}>
-            로그아웃
+            {t('nav.logout')}
           </button>
         </div>
       </aside>
@@ -63,18 +66,19 @@ export function App() {
 }
 
 /**
- * DNS 벤더 메뉴. 마지막 동기화가 실패한 상태면 어느 화면에서든 보이도록 경고 표시를 붙인다.
- * 화면을 옮길 때마다 현황을 다시 확인한다. 벤더 미설정(503) 등 조회 실패는 표시 없이 넘어간다.
+ * DnsNavLink is the DNS provider menu item. When the last sync failed it shows a warning, visible from every page.
+ * The status is checked again on every navigation. Lookup failures (e.g. 503 when no provider is configured) show nothing.
  */
 function DnsNavLink() {
+  const { t } = useI18n()
   const { pathname } = useLocation()
   const status = useResource(() => api.get<SyncStatus>('/dns/status').catch(() => undefined), [pathname])
   const failing = (status.data?.consecutive_failures ?? 0) > 0
   return (
     <NavLink to="/dns">
-      DNS 벤더
+      {t('nav.dns')}
       {failing && (
-        <span className="nav-alert" role="img" aria-label="동기화 실패" title="마지막 DNS 동기화가 실패했습니다">
+        <span className="nav-alert" role="img" aria-label={t('nav.syncFailedLabel')} title={t('nav.syncFailedTitle')}>
           !
         </span>
       )}

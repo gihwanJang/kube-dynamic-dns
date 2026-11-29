@@ -1,14 +1,14 @@
-// Package rrset은 레코드를 "이름+타입" 묶음(RRSet) 단위로 관리하는 DNS 벤더
-// (Route 53, Google Cloud DNS, Azure DNS) 위에 port.DNSProvider를 구현한다.
+// Package rrset implements port.DNSProvider on top of DNS providers that manage records
+// as "name+type" sets (RRSets): Route 53, Google Cloud DNS, and Azure DNS.
 //
-// port.DNSProvider는 값 하나를 레코드 하나로 보고(Cloudflare 방식), 레코드마다 ID와 Comment가 있다.
-// RRSet 벤더에는 둘 다 없으므로 이 패키지가 다음과 같이 채운다.
+// port.DNSProvider treats each value as a separate record (the Cloudflare model), and every record has an ID and a Comment.
+// RRSet providers have neither, so this package fills them in as follows.
 //
-//   - ID: 이름·타입·값을 인코딩한 문자열이다. 값이 바뀌면 ID도 바뀐다.
-//   - Comment: 같은 존의 레지스트리 TXT 레코드(_kdd-<타입>.<이름>)에 값별로 저장한다.
-//     동기화의 관리 표시(app.ManagedMarker)도 여기에 들어간다. 레지스트리 레코드는 목록에 나오지 않는다.
+//   - ID: a string encoding the name, type, and value. The ID changes when the value changes.
+//   - Comment: stored per value in a registry TXT record (_kdd-<type>.<name>) in the same zone.
+//     The sync managed marker (app.ManagedMarker) is stored there too. Registry records are not listed.
 //
-// 벤더별 구현은 Backend(RRSet 조회·변경)만 제공하면 된다.
+// Each provider implementation only needs to supply a Backend (RRSet reads and changes).
 package rrset
 
 import (
@@ -25,45 +25,45 @@ import (
 	"kube-dynamic-dns/internal/port"
 )
 
-// RRSet은 이름과 타입이 같은 레코드 값의 묶음이다.
+// RRSet is a set of record values sharing the same name and type.
 type RRSet struct {
-	Name   string // 소문자 FQDN, 끝의 점 없음 (예: "api.example.com")
+	Name   string // Lowercase FQDN without the trailing dot (e.g. "api.example.com")
 	Type   domain.RecordType
 	TTL    int
-	Values []string // domain.ProviderRecord.Content 형식 (TXT는 따옴표 없는 원문, 도메인은 끝의 점 없음)
+	Values []string // In domain.ProviderRecord.Content format (TXT as unquoted raw text, domains without the trailing dot)
 }
 
-// Change는 RRSet 하나의 변경이다. Old가 nil이면 생성, New가 nil이면 삭제, 둘 다 있으면 교체이다.
+// Change is a change to a single RRSet. A nil Old means create, a nil New means delete, and both set means replace.
 type Change struct {
 	Old *RRSet
 	New *RRSet
 }
 
-// Backend는 벤더의 RRSet 조회·변경 API이다.
+// Backend is a provider's RRSet read and change API.
 type Backend interface {
-	// List는 존의 모든 RRSet을 반환한다. 이름은 소문자·끝의 점 없이 정규화해야 한다.
-	// 다룰 수 없는 레코드(별칭, 라우팅 정책 등)는 빼도 된다.
+	// List returns all RRSets in the zone. Names must be normalized to lowercase without the trailing dot.
+	// Records it cannot handle (aliases, routing policies, etc.) may be omitted.
 	List(ctx context.Context) ([]RRSet, error)
-	// Apply는 변경을 적용한다. 가능하면 한 번에(원자적으로) 적용한다.
+	// Apply applies the changes, atomically in a single call when possible.
 	Apply(ctx context.Context, changes []Change) error
 }
 
-// registryPrefix는 레지스트리 TXT 레코드 이름의 첫 레이블 접두사이다.
+// registryPrefix is the prefix of the first label of registry TXT record names.
 const registryPrefix = "_kdd-"
 
-// registryTTL은 레지스트리 TXT 레코드의 TTL(초)이다.
+// registryTTL is the TTL (in seconds) of registry TXT records.
 const registryTTL = 300
 
-// Provider는 Backend 위에서 port.DNSProvider를 구현한다.
+// Provider implements port.DNSProvider on top of a Backend.
 type Provider struct {
 	backend Backend
-	// mu는 읽고-고쳐-쓰는 변경이 프로세스 안에서 겹치지 않게 한다.
+	// mu keeps read-modify-write changes from overlapping within the process.
 	mu sync.Mutex
 }
 
 var _ port.DNSProvider = (*Provider)(nil)
 
-// New는 Provider를 생성한다.
+// New creates a Provider.
 func New(backend Backend) *Provider {
 	return &Provider{backend: backend}
 }
@@ -149,7 +149,7 @@ func (p *Provider) DeleteRecord(ctx context.Context, id string) error {
 	return p.apply(ctx, z)
 }
 
-// commit은 변경을 적용하고, 성공하면 record에 새 ID를 붙여 반환한다.
+// commit applies the changes and, on success, returns record with its new ID.
 func (p *Provider) commit(ctx context.Context, z *zone, record domain.ProviderRecord) (domain.ProviderRecord, error) {
 	if err := p.apply(ctx, z); err != nil {
 		return domain.ProviderRecord{}, err
@@ -158,7 +158,7 @@ func (p *Provider) commit(ctx context.Context, z *zone, record domain.ProviderRe
 	return record, nil
 }
 
-// apply는 바뀐 RRSet이 있을 때만 Backend에 적용한다 (Route 53은 빈 변경을 거부한다).
+// apply applies changes to the Backend only when some RRSet changed (Route 53 rejects empty changes).
 func (p *Provider) apply(ctx context.Context, z *zone) error {
 	changes := z.changes()
 	if len(changes) == 0 {
@@ -184,7 +184,7 @@ func (p *Provider) load(ctx context.Context) (*zone, error) {
 
 // --- ID ---
 
-// valueRef는 레코드 값 하나를 가리킨다 (ID를 풀어 쓴 것).
+// valueRef points to a single record value (the decoded form of an ID).
 type valueRef struct {
 	name    string
 	typ     domain.RecordType
@@ -206,7 +206,7 @@ func decodeID(id string) (valueRef, error) {
 	return valueRef{name: parts[0], typ: domain.RecordType(parts[1]), content: parts[2]}, nil
 }
 
-// --- 존 상태 (메모리에서 고친 뒤 변경분만 Backend에 적용) ---
+// --- Zone state (modified in memory, then only the diff is applied to the Backend) ---
 
 type setKey struct {
 	name string
@@ -216,10 +216,10 @@ type setKey struct {
 type zone struct {
 	sets    map[setKey]*RRSet
 	orig    map[setKey]RRSet
-	touched []setKey // 변경한 RRSet (적용 순서)
+	touched []setKey // Changed RRSets (in apply order)
 }
 
-// records는 레지스트리를 뺀 모든 레코드를 이름·타입·값 순으로 반환한다.
+// records returns all records except the registry, ordered by name, type, and value.
 func (z *zone) records() []domain.ProviderRecord {
 	var out []domain.ProviderRecord
 	for k, s := range z.sets {
@@ -251,7 +251,7 @@ func (z *zone) find(ref valueRef) (domain.ProviderRecord, error) {
 	return domain.ProviderRecord{}, fmt.Errorf("record %s %s %s: %w", ref.typ, ref.name, ref.content, port.ErrNotFound)
 }
 
-// add는 값을 추가한다. RRSet의 TTL은 값 전체가 공유하므로 record.TTL로 바뀐다.
+// add adds a value. All values in an RRSet share its TTL, so the TTL is set to record.TTL.
 func (z *zone) add(record domain.ProviderRecord) error {
 	k := setKey{name: record.Name, typ: record.Type}
 	if isRegistry(k) {
@@ -275,7 +275,7 @@ func (z *zone) add(record domain.ProviderRecord) error {
 	return nil
 }
 
-// remove는 값과 그 Comment를 지운다. 값이 모두 빠진 RRSet은 삭제한다.
+// remove removes a value and its Comment. An RRSet left with no values is deleted.
 func (z *zone) remove(ref valueRef) {
 	k := ref.key()
 	comments := z.comments(k)
@@ -294,7 +294,7 @@ func (z *zone) touch(k setKey) {
 	}
 }
 
-// changes는 처음 읽은 상태와 비교해 바뀐 RRSet만 반환한다.
+// changes returns only the RRSets that differ from the state originally read.
 func (z *zone) changes() []Change {
 	var out []Change
 	for _, k := range z.touched {
@@ -331,10 +331,10 @@ func clone(s RRSet) RRSet {
 	return s
 }
 
-// --- 레지스트리 (값별 Comment 저장) ---
+// --- Registry (per-value Comment storage) ---
 
-// registryKey는 RRSet k의 Comment를 담는 TXT 레코드 키이다.
-// 와일드카드 이름은 레이블 앞에 붙일 수 없으므로 "_kdd-a-wildcard.<나머지>"를 쓴다.
+// registryKey is the key of the TXT record holding the Comments of RRSet k.
+// A wildcard name cannot be prefixed with a label, so "_kdd-a-wildcard.<rest>" is used instead.
 func registryKey(k setKey) setKey {
 	label := registryPrefix + strings.ToLower(string(k.typ))
 	name := label + "." + k.name
@@ -348,8 +348,8 @@ func isRegistry(k setKey) bool {
 	return k.typ == domain.RecordTypeTXT && strings.HasPrefix(k.name, registryPrefix)
 }
 
-// comments는 RRSet k의 값별 Comment이다 (항상 새 map).
-// 항목 형식은 "<값> <Comment>"이며 둘 다 URL 인코딩한다. 형식이 맞지 않는 항목은 무시한다.
+// comments returns the per-value Comments of RRSet k (always a new map).
+// Each entry has the form "<value> <Comment>", both URL-encoded. Malformed entries are ignored.
 func (z *zone) comments(k setKey) map[string]string {
 	out := map[string]string{}
 	reg := z.sets[registryKey(k)]
@@ -367,7 +367,7 @@ func (z *zone) comments(k setKey) map[string]string {
 	return out
 }
 
-// putComments는 RRSet k의 Comment를 저장한다. 지금 없는 값의 항목은 버리고, 남는 항목이 없으면 레지스트리를 지운다.
+// putComments stores the Comments of RRSet k. Entries for values that no longer exist are dropped, and the registry is deleted when no entries remain.
 func (z *zone) putComments(k setKey, comments map[string]string) {
 	var entries []string
 	if s := z.sets[k]; s != nil {
@@ -388,7 +388,7 @@ func (z *zone) putComments(k setKey, comments map[string]string) {
 	z.touch(rk)
 }
 
-// NormalizeName은 이름을 RRSet.Name 형식(소문자, 끝의 점 없음)으로 바꾼다.
+// NormalizeName converts a name to the RRSet.Name format (lowercase, no trailing dot).
 func NormalizeName(name string) string {
 	return strings.ToLower(strings.TrimSuffix(name, "."))
 }

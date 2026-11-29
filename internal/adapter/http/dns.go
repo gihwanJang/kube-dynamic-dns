@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listDNSRecords는 DNS 벤더 레코드를 반환한다. ?name=&type=로 거를 수 있다.
+// listDNSRecords returns the DNS provider's records. They can be filtered with ?name=&type=.
 func (h *AppHandler) listDNSRecords(c *gin.Context) {
 	records, err := h.s.DNSRecords.List(c.Request.Context(), port.DNSRecordFilter{
 		Name: c.Query("name"),
@@ -46,7 +46,7 @@ func (h *AppHandler) getDNSRecord(c *gin.Context) {
 	c.JSON(http.StatusOK, record)
 }
 
-// updateDNSRecord는 벤더 레코드를 본문 내용으로 덮어쓴다 (PUT).
+// updateDNSRecord overwrites a provider record with the request body (PUT).
 func (h *AppHandler) updateDNSRecord(c *gin.Context) {
 	var in providerRecordInput
 	if !bindJSON(c, &in) {
@@ -68,8 +68,8 @@ func (h *AppHandler) deleteDNSRecord(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// syncDNS는 즉시 동기화한다. ?dry_run=true면 적용하지 않고 계획만 반환한다.
-// 일부 변경이 실패하면 502와 함께 결과(변경별 error)를 반환한다.
+// syncDNS runs a sync immediately. With ?dry_run=true it returns only the plan without applying it.
+// If some changes fail, it returns 502 along with the result (an error per change).
 func (h *AppHandler) syncDNS(c *gin.Context) {
 	dryRun := false
 	if s := c.Query("dry_run"); s != "" {
@@ -89,13 +89,14 @@ func (h *AppHandler) syncDNS(c *gin.Context) {
 		result, err = h.s.Sync.SyncAll(ctx)
 	}
 	if err != nil {
-		c.JSON(statusOf(err, http.StatusBadGateway), gin.H{"error": err.Error(), "result": syncResultFromApp(result)})
+		status, code := classify(err, http.StatusBadGateway, codeUpstream)
+		c.JSON(status, gin.H{"error": err.Error(), "code": code, "result": syncResultFromApp(result)})
 		return
 	}
 	c.JSON(http.StatusOK, syncResultFromApp(result))
 }
 
-// dnsStatus는 동기화 실행 현황(마지막 실행·성공 시각, 마지막 오류, 누적 횟수)을 반환한다.
+// dnsStatus returns the sync run status (last run and success times, last error, cumulative counts).
 func (h *AppHandler) dnsStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, syncStatusFromApp(h.s.Sync.Status()))
 }

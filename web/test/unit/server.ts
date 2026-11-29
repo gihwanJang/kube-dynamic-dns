@@ -1,10 +1,10 @@
-// fetch를 가로채는 가짜 API 서버. 라우트는 "METHOD /path" (/api/v1 제외, 쿼리 제외)로 등록한다.
+// Fake API server that intercepts fetch. Routes are registered as "METHOD /path" (without /api/v1 and the query).
 //
 //   const server = mockServer({ 'GET /records': { items: [] } })
 //   server.on('POST /records', (req) => reply(201, { ...req.body, id: 'r1' }))
 //
-// 값이 함수면 요청마다 호출하고, reply(status, body)로 상태 코드를 정할 수 있다.
-// undefined를 돌려주면 204, 그 밖의 값은 200 JSON이다.
+// A function value is called for every request and can pick the status code with reply(status, body).
+// Returning undefined gives 204; any other value is a 200 JSON response.
 import { vi } from 'vitest'
 
 export interface Req {
@@ -24,7 +24,7 @@ export class Reply {
 
 export const reply = (status: number, body?: unknown) => new Reply(status, body)
 
-/** 서버가 내는 것과 같은 { error } 오류 응답 */
+/** An { error } response shaped like the server's. */
 export const fail = (status: number, error: string) => new Reply(status, { error })
 
 type Route = unknown
@@ -33,7 +33,7 @@ export interface MockServer {
   on: (key: string, route: Route) => void
   calls: Req[]
   unhandled: string[]
-  /** key("METHOD /path")로 들어온 요청들 */
+  /** Requests received, keyed by "METHOD /path". */
   requests: (key: string) => Req[]
 }
 
@@ -83,7 +83,7 @@ function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-/** 나중에 직접 끝낼 수 있는 Promise. 진행 중 상태를 확인할 때 쓴다. */
+/** A Promise resolved manually later; used to assert in-flight states. */
 export function deferred<T = unknown>() {
   let resolve!: (v: T) => void
   let reject!: (e: unknown) => void

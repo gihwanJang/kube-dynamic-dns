@@ -9,7 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listTargets는 타겟 목록을 반환한다. ?ip=로 IP 하나를 찾을 수 있다 (없으면 빈 목록).
+// listTargets returns the list of targets. ?ip= finds a single IP (an empty list if not found).
 func (h *AppHandler) listTargets(c *gin.Context) {
 	ctx := c.Request.Context()
 	if ip := c.Query("ip"); ip != "" {
@@ -37,7 +37,7 @@ func (h *AppHandler) listTargets(c *gin.Context) {
 	c.JSON(http.StatusOK, items(out))
 }
 
-// createTarget은 타겟을 만든다. 같은 IP가 이미 있으면 기존 타겟을 200으로 반환한다 (새로 만들면 201).
+// createTarget creates a target. If the IP already exists, it returns the existing target with 200 (201 when newly created).
 func (h *AppHandler) createTarget(c *gin.Context) {
 	var in targetInput
 	if !bindJSON(c, &in) {
@@ -102,7 +102,7 @@ func (h *AppHandler) listTargetRecords(c *gin.Context) {
 	c.JSON(http.StatusOK, items(out))
 }
 
-// setHealthCheck는 헬스체크 명세를 지정하고 갱신된 타겟을 반환한다.
+// setHealthCheck sets the health check spec and returns the updated target.
 func (h *AppHandler) setHealthCheck(c *gin.Context) {
 	id, ok := uuidParam(c, "id")
 	if !ok {
@@ -135,7 +135,7 @@ func (h *AppHandler) clearHealthCheck(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// runHealthCheck는 타겟을 즉시 검사하고 결과를 반환한다 (DNS 동기화는 다음 주기에 반영).
+// runHealthCheck checks the target immediately and returns the result (DNS sync picks it up on the next cycle).
 func (h *AppHandler) runHealthCheck(c *gin.Context) {
 	id, ok := uuidParam(c, "id")
 	if !ok {

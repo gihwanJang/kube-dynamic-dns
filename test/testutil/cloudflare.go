@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// FakeCloudflare는 Cloudflare API v4의 DNS 레코드 엔드포인트를 흉내 내는 테스트 서버이다.
+// FakeCloudflare is a test server that mimics the DNS record endpoints of the Cloudflare API v4.
 //
 //	GET    /zones/{zone}/dns_records?name.exact=&type=&page=&per_page=
 //	GET    /zones/{zone}/dns_records/{id}
@@ -20,20 +20,20 @@ import (
 //	PUT    /zones/{zone}/dns_records/{id}
 //	DELETE /zones/{zone}/dns_records/{id}
 //
-// 응답은 실제 API와 같은 {success, errors, result, result_info} 형식이다.
+// Responses use the same {success, errors, result, result_info} format as the real API.
 type FakeCloudflare struct {
 	URL    string
 	Token  string
 	ZoneID string
 
 	mu       sync.Mutex
-	failing  map[string]bool // 실패시킬 HTTP 메서드
+	failing  map[string]bool // HTTP methods to fail
 	nextID   int
 	records  []FakeRecord
-	Requests []FakeRequest // 받은 요청 기록 (검증용)
+	Requests []FakeRequest // log of received requests (for assertions)
 }
 
-// FakeRecord는 가짜 서버에 저장된 레코드이다.
+// FakeRecord is a record stored in the fake server.
 type FakeRecord struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -44,7 +44,7 @@ type FakeRecord struct {
 	Comment string `json:"comment,omitempty"`
 }
 
-// FakeRequest는 가짜 서버가 받은 요청이다.
+// FakeRequest is a request received by the fake server.
 type FakeRequest struct {
 	Method string
 	Path   string
@@ -52,7 +52,7 @@ type FakeRequest struct {
 	Body   map[string]any
 }
 
-// NewFakeCloudflare는 가짜 Cloudflare 서버를 띄운다. 테스트 종료 시 닫힌다.
+// NewFakeCloudflare starts a fake Cloudflare server. It is closed when the test ends.
 func NewFakeCloudflare(t *testing.T) *FakeCloudflare {
 	t.Helper()
 	f := &FakeCloudflare{Token: "test-token", ZoneID: "zone-1"}
@@ -62,28 +62,28 @@ func NewFakeCloudflare(t *testing.T) *FakeCloudflare {
 	return f
 }
 
-// Records는 현재 저장된 레코드 사본을 반환한다.
+// Records returns a copy of the currently stored records.
 func (f *FakeCloudflare) Records() []FakeRecord {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.records)
 }
 
-// RequestCount는 지금까지 받은 요청 수이다.
+// RequestCount returns the number of requests received so far.
 func (f *FakeCloudflare) RequestCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return len(f.Requests)
 }
 
-// SetToken은 서버가 허용하는 토큰을 바꾼다 (토큰 교체·인증 실패 시나리오용).
+// SetToken changes the token the server accepts (for token rotation and auth failure scenarios).
 func (f *FakeCloudflare) SetToken(token string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.Token = token
 }
 
-// FailMethod는 이후 해당 HTTP 메서드 요청을 500으로 실패시킨다 (부분 실패 시나리오용).
+// FailMethod makes subsequent requests with the given HTTP method fail with 500 (for partial failure scenarios).
 func (f *FakeCloudflare) FailMethod(method string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -93,7 +93,7 @@ func (f *FakeCloudflare) FailMethod(method string) {
 	f.failing[method] = true
 }
 
-// Seed는 레코드를 직접 넣는다.
+// Seed inserts a record directly.
 func (f *FakeCloudflare) Seed(r FakeRecord) FakeRecord {
 	f.mu.Lock()
 	defer f.mu.Unlock()

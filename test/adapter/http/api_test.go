@@ -17,7 +17,7 @@ const (
 
 func TestHealthz(t *testing.T) {
 	a := newAPI(t)
-	a.token = "" // 인증 없이도 열려 있어야 한다
+	a.token = "" // must be open even without auth
 	out := a.must(http.StatusOK, "GET", "/healthz", nil)
 	if out["status"] != "ok" || out["uptime"] == "" {
 		t.Fatalf("body = %v", out)
@@ -32,7 +32,7 @@ func TestRequestValidation(t *testing.T) {
 	huge := `{"name":"` + strings.Repeat("a", 2<<20) + `"}`
 	for _, tc := range []struct{ method, path, body string }{
 		{"POST", "/api/v1/records", "{not json"},
-		{"POST", "/api/v1/records", huge}, // 1MB 초과
+		{"POST", "/api/v1/records", huge}, // over 1MB
 		{"GET", "/api/v1/records/" + badID, ""},
 		{"PUT", "/api/v1/records/" + badID, "{}"},
 		{"PUT", "/api/v1/records/" + missingID, "{bad"},
@@ -70,7 +70,7 @@ func TestRequestValidation(t *testing.T) {
 func TestRecordsAPI(t *testing.T) {
 	a := newAPI(t)
 
-	// 생성: targets를 함께 넘기면 타겟을 만들고 연결한다. ttl·source_kind 기본값 적용
+	// create: passing targets creates and links them; defaults for ttl and source_kind apply
 	rec := a.must(http.StatusCreated, "POST", "/api/v1/records", map[string]any{
 		"name": "api.example.com", "type": "A",
 		"targets": []map[string]any{{"ip": "203.0.113.10", "health_check": map[string]any{"kind": "tcp", "port": 443, "timeout": "2s"}}},
@@ -95,12 +95,12 @@ func TestRecordsAPI(t *testing.T) {
 	}
 	a.must(http.StatusNotFound, "GET", "/api/v1/records/"+missingID, nil)
 
-	// 수정: 필드만 바뀌고 타겟 연결은 유지
+	// update: only fields change; target links are kept
 	upd := a.must(http.StatusOK, "PUT", "/api/v1/records/"+id, map[string]any{"name": "api2.example.com", "type": "A", "ttl": 60})
 	if str(upd, "name") != "api2.example.com" || upd["ttl"].(float64) != 60 || len(upd["targets"].([]any)) != 1 {
 		t.Fatalf("update = %v", upd)
 	}
-	a.must(http.StatusBadRequest, "PUT", "/api/v1/records/"+id, map[string]any{"name": "x", "type": "AAAA"}) // IPv4 타겟과 불일치
+	a.must(http.StatusBadRequest, "PUT", "/api/v1/records/"+id, map[string]any{"name": "x", "type": "AAAA"}) // mismatch with the IPv4 target
 	a.must(http.StatusNotFound, "PUT", "/api/v1/records/"+missingID, map[string]any{"name": "x", "type": "A"})
 
 	a.must(http.StatusNoContent, "DELETE", "/api/v1/records/"+id, nil)
@@ -134,10 +134,10 @@ func TestTargetsAndLinksAPI(t *testing.T) {
 	a.must(http.StatusOK, "GET", "/api/v1/targets/"+t1ID, nil)
 	a.must(http.StatusNotFound, "GET", "/api/v1/targets/"+missingID, nil)
 
-	// 연결
+	// link
 	link := "/api/v1/records/" + recID + "/targets/"
 	a.must(http.StatusNoContent, "PUT", link+t1ID, nil)
-	a.must(http.StatusNoContent, "PUT", link+t1ID, nil) // 멱등
+	a.must(http.StatusNoContent, "PUT", link+t1ID, nil) // idempotent
 	a.must(http.StatusBadRequest, "PUT", link+str(v6, "id"), nil)
 	a.must(http.StatusNotFound, "PUT", link+missingID, nil)
 	if out := a.must(http.StatusOK, "GET", "/api/v1/records/"+recID+"/targets", nil); len(list(out)) != 1 {
@@ -166,7 +166,7 @@ func TestHealthCheckAPI(t *testing.T) {
 	down := str(a.must(http.StatusCreated, "POST", "/api/v1/targets", map[string]any{"ip": "203.0.113.99"}), "id")
 	hc := "/api/v1/targets/" + up + "/health-check"
 
-	a.must(http.StatusConflict, "POST", hc+"/run", nil) // 명세 없음
+	a.must(http.StatusConflict, "POST", hc+"/run", nil) // no spec
 	a.must(http.StatusNotFound, "POST", "/api/v1/targets/"+missingID+"/health-check/run", nil)
 
 	set := a.must(http.StatusOK, "PUT", hc, map[string]any{"kind": "tcp", "port": 443})
@@ -195,8 +195,8 @@ func TestHealthCheckAPI(t *testing.T) {
 
 func TestHistoryAPI(t *testing.T) {
 	a := newAPI(t)
-	testutil.Exec(t, a.db, `DELETE FROM events`) // 테스트 사용자·토큰 생성 이력 제거
-	// 빈 목록은 null이 아니라 []
+	testutil.Exec(t, a.db, `DELETE FROM events`) // remove events from creating test users and tokens
+	// an empty list is [] rather than null
 	if out := a.must(http.StatusOK, "GET", "/api/v1/history", nil); out["items"] == nil || len(list(out)) != 0 {
 		t.Fatalf("empty history = %v", out)
 	}
@@ -208,7 +208,7 @@ func TestHistoryAPI(t *testing.T) {
 	if len(all) != 3 || str(all[0], "kind") != "target.health_changed" || str(all[0], "message") != "unknown → healthy" {
 		t.Fatalf("history = %v", all)
 	}
-	// 작업한 사용자가 남는다
+	// the acting user is recorded
 	for _, e := range all {
 		if str(e, "actor") != "admin" {
 			t.Fatalf("actor = %v", e)
@@ -235,7 +235,7 @@ func TestDNSAPI(t *testing.T) {
 		t.Fatalf("created = %v", created)
 	}
 	a.must(http.StatusBadRequest, "POST", "/api/v1/dns/records", map[string]any{"name": "x", "type": "A", "content": "bogus"})
-	// Cloudflare 오류(동일 레코드 존재)는 502로 전달
+	// a Cloudflare error (identical record exists) is passed on as 502
 	if out := a.must(http.StatusBadGateway, "POST", "/api/v1/dns/records", map[string]any{"name": "api.example.com", "type": "A", "content": "203.0.113.10"}); !strings.Contains(str(out, "error"), "81058") {
 		t.Fatalf("dup = %v", out)
 	}
@@ -255,7 +255,7 @@ func TestDNSAPI(t *testing.T) {
 	a.must(http.StatusNoContent, "DELETE", "/api/v1/dns/records/"+id, nil)
 	a.must(http.StatusNotFound, "DELETE", "/api/v1/dns/records/"+id, nil)
 
-	// 벤더 인증 실패 → 502
+	// provider auth failure → 502
 	a.cf.SetToken("rotated")
 	a.must(http.StatusBadGateway, "GET", "/api/v1/dns/records", nil)
 }
@@ -276,7 +276,7 @@ func TestDNSSyncAPI(t *testing.T) {
 		t.Fatalf("applied = %v", applied)
 	}
 
-	// 일부 변경 실패 → 502 + 변경별 error
+	// some changes fail → 502 + per-change error
 	a.must(http.StatusCreated, "POST", "/api/v1/records", map[string]any{
 		"name": "web.example.com", "type": "A", "targets": []map[string]any{{"ip": "203.0.113.20"}},
 	})
@@ -287,7 +287,7 @@ func TestDNSSyncAPI(t *testing.T) {
 		t.Fatalf("partial = %v", partial)
 	}
 
-	// 벤더 인증 실패 → 502 + 결과 본문
+	// provider auth failure → 502 + result body
 	a.cf.SetToken("rotated")
 	out := a.must(http.StatusBadGateway, "POST", "/api/v1/dns/sync", nil)
 	if !strings.Contains(str(out, "error"), "Authentication error") || out["result"] == nil {
@@ -307,8 +307,8 @@ func TestDNSNotConfigured(t *testing.T) {
 	}
 }
 
-// 저장소 오류는 500으로 응답하고 내부 오류 내용은 노출하지 않는다.
-// 인증(users·api_tokens)은 살려 두고 업무 테이블만 없앤다.
+// Repository errors respond with 500 without exposing internal error details.
+// Auth tables (users, api_tokens) are kept; only the business tables are dropped.
 func TestInternalErrors(t *testing.T) {
 	a := newAPI(t)
 	id := str(a.must(http.StatusCreated, "POST", "/api/v1/targets", map[string]any{"ip": "203.0.113.10"}), "id")

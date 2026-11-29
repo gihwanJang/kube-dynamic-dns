@@ -49,7 +49,7 @@ func newAuthFixture(t *testing.T, opts app.AuthOptions) authFixture {
 
 func pw(name string) string { return "password-" + name }
 
-// user는 비밀번호가 pw(name)인 사용자를 만든다.
+// user creates a user whose password is pw(name).
 func (f authFixture) user(t *testing.T, name string, role domain.Role) *domain.User {
 	u, err := f.svc.Create(ctx, name, pw(name), role)
 	testutil.NoErr(t, err)
@@ -62,7 +62,7 @@ func (f authFixture) events(t *testing.T, kind domain.EventKind) []domain.Event 
 	return events
 }
 
-// session은 원문 raw인 세션을 저장소에 직접 만든다.
+// session creates a session for the raw token raw directly in the repository.
 func (f authFixture) session(t *testing.T, raw string, userID uuid.UUID, expires time.Time) {
 	testutil.NoErr(t, f.sessions.Create(ctx, &domain.Session{
 		TokenHash: sha(raw), UserID: userID, CSRFToken: "c", CreatedAt: time.Now(), ExpiresAt: expires,
@@ -132,13 +132,13 @@ func TestLoginFailuresAndLockout(t *testing.T) {
 		t.Fatalf("reasons = %v", reasons)
 	}
 
-	// alice: 두 번째 실패 후 잠금 → 맞는 비밀번호도 거부
+	// alice: locked after the second failure → even the correct password is rejected
 	_, err = f.auth.Login(ctx, "alice", "wrong")
 	isUnauthenticated(t, err)
 	if _, err := f.auth.Login(ctx, "alice", pw("alice")); !errors.Is(err, app.ErrTooManyAttempts) {
 		t.Fatalf("err = %v, want ErrTooManyAttempts", err)
 	}
-	// 잠금 시간이 지나면 다시 로그인할 수 있고, 성공하면 실패 기록이 지워진다
+	// after the lockout expires, login works again and a success clears the failure record
 	time.Sleep(110 * time.Millisecond)
 	_, err = f.auth.Login(ctx, "alice", pw("alice"))
 	testutil.NoErr(t, err)
@@ -148,7 +148,7 @@ func TestLoginFailuresAndLockout(t *testing.T) {
 	testutil.NoErr(t, err)
 }
 
-// 추적하는 사용자 이름이 상한을 넘으면 구간이 지난 기록부터 정리한다.
+// When the number of tracked usernames exceeds the limit, records whose window has expired are pruned first.
 func TestLoginLimiterBounded(t *testing.T) {
 	f := newAuthFixture(t, app.AuthOptions{MaxLoginFailures: 1, LoginLockout: 50 * time.Millisecond, MaxTrackedUsernames: 2})
 	f.user(t, "alice", domain.RoleViewer)
@@ -157,7 +157,7 @@ func TestLoginLimiterBounded(t *testing.T) {
 		isUnauthenticated(t, err)
 	}
 	time.Sleep(60 * time.Millisecond)
-	_, err := f.auth.Login(ctx, "alice", "wrong") // 정리 후 기록
+	_, err := f.auth.Login(ctx, "alice", "wrong") // recorded after pruning
 	isUnauthenticated(t, err)
 	if _, err := f.auth.Login(ctx, "alice", pw("alice")); !errors.Is(err, app.ErrTooManyAttempts) {
 		t.Fatalf("err = %v, want ErrTooManyAttempts", err)
@@ -182,14 +182,14 @@ func TestLoginErrors(t *testing.T) {
 		f := newAuthFixture(t, app.AuthOptions{})
 		alice := f.user(t, "alice", domain.RoleViewer)
 		f.session(t, "expired", alice.ID, time.Now().Add(-time.Hour))
-		testutil.FailOn(t, f.db, "DELETE", "sessions") // 정리 실패는 로그만
+		testutil.FailOn(t, f.db, "DELETE", "sessions") // a cleanup failure is only logged
 		testutil.FailOn(t, f.db, "INSERT", "sessions")
 		_, err := f.auth.Login(ctx, "alice", pw("alice"))
 		testutil.MustErr(t, err)
 	})
 }
 
-// failingUsers는 일부 메서드만 실패시키는 UserRepository이다.
+// failingUsers is a UserRepository that fails only some methods.
 type failingUsers struct {
 	port.UserRepository
 	getByID     error
@@ -221,21 +221,21 @@ func TestAuthenticateSession(t *testing.T) {
 		t.Fatalf("storage err = %v", err)
 	}
 
-	// 만료된 세션은 거부하고 지운다
+	// an expired session is rejected and deleted
 	f.session(t, "old", alice.ID, time.Now().Add(-time.Second))
 	_, _, err = f.auth.AuthenticateSession(ctx, "old")
 	isUnauthenticated(t, err)
 	if _, err := f.sessions.Get(ctx, sha("old")); !errors.Is(err, port.ErrNotFound) {
 		t.Fatalf("expired session not deleted: %v", err)
 	}
-	// 사용자 조회 실패
+	// user lookup fails
 	f.session(t, "live", alice.ID, time.Now().Add(time.Hour))
 	broken := app.NewAuthService(failingUsers{UserRepository: f.users, getByID: errors.New("db down")}, f.sessions, f.tokens, f.history, app.AuthOptions{})
 	if _, _, err := broken.AuthenticateSession(ctx, "live"); err == nil || errors.Is(err, app.ErrUnauthenticated) {
 		t.Fatalf("err = %v", err)
 	}
 
-	// 비활성 사용자
+	// inactive user
 	disabled := true
 	_, err = f.svc.Update(ctx, alice.ID, app.UserUpdate{Disabled: &disabled})
 	testutil.NoErr(t, err)
@@ -243,7 +243,7 @@ func TestAuthenticateSession(t *testing.T) {
 	_, _, err = f.auth.AuthenticateSession(ctx, "live2")
 	isUnauthenticated(t, err)
 
-	// 지우기에 실패해도 거부한다
+	// rejected even if deleting fails
 	f.session(t, "old2", alice.ID, time.Now().Add(-time.Second))
 	testutil.FailOn(t, f.db, "DELETE", "sessions")
 	_, _, err = f.auth.AuthenticateSession(ctx, "old2")
@@ -268,7 +268,7 @@ func TestAPITokenLifecycle(t *testing.T) {
 		t.Fatalf("AuthenticateToken = %+v %+v", user, got)
 	}
 	stored, _ := f.tokens.GetByID(ctx, token.ID)
-	// 짧은 간격으로 다시 쓰면 마지막 사용 시각을 다시 쓰지 않는다
+	// last-used time is not rewritten when used again within a short interval
 	_, again, err := f.auth.AuthenticateToken(ctx, raw)
 	testutil.NoErr(t, err)
 	if !again.LastUsedAt.Equal(stored.LastUsedAt) {
@@ -314,9 +314,9 @@ func TestAuthenticateTokenRejects(t *testing.T) {
 	testutil.NoErr(t, err)
 	broken := app.NewAuthService(failingUsers{UserRepository: f.users, getByID: port.ErrNotFound}, f.sessions, f.tokens, f.history, app.AuthOptions{})
 	_, _, err = broken.AuthenticateToken(ctx, raw)
-	isUnauthenticated(t, err) // 토큰 주인이 없음
+	isUnauthenticated(t, err) // token owner does not exist
 
-	// 마지막 사용 시각 기록 실패는 인증을 막지 않는다
+	// failing to record the last-used time does not block authentication
 	testutil.FailOn(t, f.db, "UPDATE", "api_tokens")
 	_, _, err = f.auth.AuthenticateToken(ctx, raw)
 	testutil.NoErr(t, err)
@@ -377,18 +377,18 @@ func TestChangePassword(t *testing.T) {
 		t.Fatalf("events = %+v", e)
 	}
 
-	// 모든 세션 끊기 실패
+	// ending all sessions fails
 	testutil.FailOn(t, f.db, "DELETE", "sessions")
 	testutil.MustErr(t, f.auth.ChangePassword(as(alice), "new-password", "newer-password", ""))
-	// 저장 실패
+	// save fails
 	testutil.FailOn(t, f.db, "UPDATE", "users")
 	testutil.MustErr(t, f.auth.ChangePassword(as(alice), "newer-password", "newest-password", ""))
-	// 사용자 없음
+	// user not found
 	ghost := domain.NewUser("ghost", domain.RoleViewer)
 	if err := f.auth.ChangePassword(as(ghost), "x", "y", ""); !errors.Is(err, port.ErrNotFound) {
 		t.Fatalf("ghost err = %v", err)
 	}
-	// bcrypt 비용이 잘못된 설정
+	// misconfigured bcrypt cost
 	bad := app.NewAuthService(f.users, f.sessions, f.tokens, f.history, app.AuthOptions{BcryptCost: 99})
 	if err := bad.ChangePassword(as(alice), "newer-password", "another-password", ""); err == nil || errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("bad cost err = %v", err)

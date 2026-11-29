@@ -4,7 +4,7 @@ import { useAction, useResource } from '../../src/hooks'
 import { deferred } from './server'
 
 describe('useResource', () => {
-  it('불러온 값을 들고 있고 reload나 deps 변경 때 다시 불러온다', async () => {
+  it('keeps the loaded value and reloads on reload or deps change', async () => {
     let n = 0
     const load = vi.fn(async () => ++n)
     const { result, rerender } = renderHook(({ dep }) => useResource(load, [dep]), { initialProps: { dep: 'a' } })
@@ -18,7 +18,7 @@ describe('useResource', () => {
     await waitFor(() => expect(result.current.data).toBe(3))
   })
 
-  it('실패하면 오류 메시지를 들고, 다시 성공하면 지운다', async () => {
+  it('keeps the error message on failure and clears it on success', async () => {
     const load = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce('ok')
     const { result } = renderHook(() => useResource(load, []))
     await waitFor(() => expect(result.current.error).toBe('boom'))
@@ -27,7 +27,7 @@ describe('useResource', () => {
     expect(result.current.error).toBe('')
   })
 
-  it('언마운트된 뒤에 끝난 요청은 무시한다', async () => {
+  it('ignores requests that finish after unmount', async () => {
     const ok = deferred<string>()
     const bad = deferred<string>()
     const a = renderHook(() => useResource(() => ok.promise, []))
@@ -46,7 +46,7 @@ describe('useResource', () => {
 })
 
 describe('useAction', () => {
-  it('진행 중 상태와 결과를 알려 준다', async () => {
+  it('reports the busy state and the result', async () => {
     const { result } = renderHook(() => useAction())
     const d = deferred()
     let done!: Promise<boolean>
@@ -59,7 +59,7 @@ describe('useAction', () => {
     expect(result.current.busy).toBe(false)
   })
 
-  it('실패하면 false와 오류 메시지를 남기고, setError로 직접 바꿀 수 있다', async () => {
+  it('returns false and keeps the error on failure; setError overrides it', async () => {
     const { result } = renderHook(() => useAction())
     let ok!: boolean
     await act(async () => {

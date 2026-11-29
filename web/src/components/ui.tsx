@@ -1,10 +1,6 @@
 import type { ReactNode } from 'react'
+import { locales, useI18n, type Locale } from '../i18n'
 import type { Health, Role } from '../types'
-
-export function formatTime(s?: string): string {
-  if (!s) return '—'
-  return new Date(s).toLocaleString()
-}
 
 export function PageHeader({ title, actions, children }: { title: string; actions?: ReactNode; children?: ReactNode }) {
   return (
@@ -28,7 +24,8 @@ export function ErrorBox({ error }: { error?: string }) {
 }
 
 export function Loading({ loading }: { loading: boolean }) {
-  return loading ? <p className="muted">불러오는 중…</p> : null
+  const { t } = useI18n()
+  return loading ? <p className="muted">{t('app.loading')}</p> : null
 }
 
 export function Empty({ children }: { children: ReactNode }) {
@@ -49,13 +46,15 @@ export function Card({ title, actions, children }: { title?: string; actions?: R
   )
 }
 
-const healthLabel: Record<string, string> = { healthy: '정상', unhealthy: '비정상', unknown: '미확인' }
-
 export function HealthBadge({ health }: { health: Health }) {
+  const { t, formatTime } = useI18n()
+  const label = ['healthy', 'unhealthy', 'unknown'].includes(health.status)
+    ? t(`health.${health.status}`)
+    : health.status
   return (
     <span className={`badge badge-${health.status}`} title={health.message || formatTime(health.checked_at)}>
       <span className="dot" />
-      {healthLabel[health.status] ?? health.status}
+      {label}
     </span>
   )
 }
@@ -71,5 +70,24 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
       {children}
       {hint && <span className="field-hint">{hint}</span>}
     </label>
+  )
+}
+
+/** LocaleSelect lets the user switch the UI language. */
+export function LocaleSelect() {
+  const { t, locale, setLocale } = useI18n()
+  return (
+    <select
+      className="locale-select"
+      aria-label={t('locale.label')}
+      value={locale}
+      onChange={(e) => setLocale(e.target.value as Locale)}
+    >
+      {locales.map((l) => (
+        <option key={l.code} value={l.code} lang={l.code}>
+          {l.name}
+        </option>
+      ))}
+    </select>
   )
 }

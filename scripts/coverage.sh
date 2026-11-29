@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 전체 테스트(test/...)를 실행하고 cmd/·internal/·web/ 커버리지를 집계한다.
+# Runs all tests (test/...) and aggregates coverage for cmd/, internal/, and web/.
 #
-# - 단위·통합 테스트와 e2e 테스트가 실행한 서버 바이너리의 커버리지를
-#   하나의 디렉터리(GOCOVERDIR 형식)에 모은 뒤 합산한다.
-# - 결과: coverage/coverage.out (go tool cover 형식), coverage/coverage.html
-# - MIN_COVERAGE(기본 100)보다 낮으면 실패한다.
+# - Coverage from unit/integration tests and from the server binary run by the e2e tests
+#   is collected into one directory (GOCOVERDIR format) and merged.
+# - Output: coverage/coverage.out (go tool cover format), coverage/coverage.html
+# - Fails if coverage is below MIN_COVERAGE (default 100).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

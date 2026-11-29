@@ -11,20 +11,20 @@ import (
 	"kube-dynamic-dns/internal/port"
 )
 
-// eventTimeLayout은 고정 길이(나노초 9자리) UTC 형식이다.
-// 문자열 비교가 시간 순서와 같아 인덱스로 범위 조회·정렬할 수 있다.
+// eventTimeLayout is a fixed-width (9-digit nanoseconds) UTC format.
+// String comparison matches chronological order, so range queries and sorting can use the index.
 const eventTimeLayout = "2006-01-02T15:04:05.000000000Z"
 
 func formatEventTime(t time.Time) string {
 	return t.UTC().Format(eventTimeLayout)
 }
 
-// historyRepository는 port.HistoryRepository 인터페이스를 SQLite로 구현한다.
+// historyRepository implements the port.HistoryRepository interface with SQLite.
 type historyRepository struct {
 	db *sql.DB
 }
 
-// NewHistoryRepository는 SQLite 기반 HistoryRepository를 생성한다.
+// NewHistoryRepository creates a SQLite-backed HistoryRepository.
 func NewHistoryRepository(db *sql.DB) port.HistoryRepository {
 	return &historyRepository{db: db}
 }
@@ -76,7 +76,7 @@ func (r *historyRepository) List(ctx context.Context, f port.HistoryFilter) ([]d
 	}
 	limit := f.Limit
 	if limit <= 0 {
-		limit = -1 // SQLite: 제한 없음
+		limit = -1 // SQLite: no limit
 	}
 	query += ` ORDER BY occurred_at DESC, rowid DESC LIMIT ?`
 	args = append(args, limit)

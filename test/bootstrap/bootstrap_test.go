@@ -16,7 +16,7 @@ import (
 	"kube-dynamic-dns/test/testutil"
 )
 
-// setEnv는 격리된 환경에서 서버 기동에 필요한 최소 설정을 지정한다.
+// setEnv sets the minimum configuration needed to start the server in an isolated environment.
 func setEnv(t *testing.T) (dir string, port int) {
 	dir = testutil.IsolateEnv(t)
 	port = testutil.FreePort(t)
@@ -28,7 +28,7 @@ func setEnv(t *testing.T) (dir string, port int) {
 	return dir, port
 }
 
-// WaitHealthy는 /healthz가 200을 반환할 때까지 기다린다.
+// WaitHealthy waits until /healthz returns 200.
 func waitHealthy(t *testing.T, port int, done <-chan error) {
 	t.Helper()
 	url := fmt.Sprintf("http://127.0.0.1:%d/healthz", port)
@@ -52,8 +52,8 @@ func waitHealthy(t *testing.T, port int, done <-chan error) {
 
 func TestRunGracefulShutdown(t *testing.T) {
 	dir, port := setEnv(t)
-	t.Setenv("HEALTH_CHECK_INTERVAL", "10ms") // 주기 헬스체크도 함께 종료돼야 한다
-	cf := testutil.NewFakeCloudflare(t)       // 주기 동기화도 함께 동작·종료돼야 한다 (외부로 나가지 않도록 가짜 서버 사용)
+	t.Setenv("HEALTH_CHECK_INTERVAL", "10ms") // the health check loop must shut down too
+	cf := testutil.NewFakeCloudflare(t)       // the sync loop must run and shut down too (uses a fake server so nothing goes out)
 	t.Setenv("CLOUDFLARE_API_TOKEN", cf.Token)
 	t.Setenv("CLOUDFLARE_ZONE_ID", cf.ZoneID)
 	t.Setenv("CLOUDFLARE_API_BASE_URL", cf.URL)
@@ -65,7 +65,7 @@ func TestRunGracefulShutdown(t *testing.T) {
 	go func() { done <- bootstrap.Run(ctx) }()
 
 	waitHealthy(t, port, done)
-	// ADMIN_PASSWORD로 만든 첫 admin으로 로그인할 수 있다
+	// can log in as the first admin created from ADMIN_PASSWORD
 	body := strings.NewReader(`{"username":"root","password":"initial-password"}`)
 	resp, err := http.Post(fmt.Sprintf("http://127.0.0.1:%d/api/v1/auth/login", port), "application/json", body)
 	testutil.NoErr(t, err)
@@ -92,7 +92,7 @@ func TestRunGracefulShutdown(t *testing.T) {
 	}
 }
 
-// TestRunDNSProviders는 벤더마다 서버가 기동되고, DNS 벤더 API가 연결되는지 확인한다.
+// TestRunDNSProviders verifies that the server starts and connects to the DNS provider API for each provider.
 func TestRunDNSProviders(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -130,7 +130,7 @@ func TestRunDNSProviders(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, port := setEnv(t)
-			t.Setenv("HEALTH_CHECK_INTERVAL", "10ms") // 주기 동기화가 벤더 API를 호출해야 한다
+			t.Setenv("HEALTH_CHECK_INTERVAL", "10ms") // the reconcile loop must call the provider API
 			requests := tt.setup(t)
 
 			ctx, cancel := context.WithCancel(context.Background())

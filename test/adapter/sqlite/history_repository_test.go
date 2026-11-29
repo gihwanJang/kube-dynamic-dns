@@ -24,7 +24,7 @@ func TestHistoryAppendAndList(t *testing.T) {
 	e2 := event(domain.EventHealthChanged, "t1", base.Add(time.Second))
 	e3 := event(domain.EventHealthChanged, "t1", base.Add(2*time.Second))
 	e3.Error = "connection refused"
-	// 나노초 차이도 순서가 보존돼야 한다
+	// order must be preserved even for nanosecond differences
 	e4 := event(domain.EventDNSCreated, "c1", base.Add(2*time.Second+time.Nanosecond))
 	testutil.NoErr(t, repo.Append(ctx, e1, e2, e3, e4))
 
@@ -89,14 +89,14 @@ func TestHistoryErrors(t *testing.T) {
 	_, err = repo.DeleteBefore(c, time.Now())
 	testutil.MustErr(t, err)
 
-	// 같은 ID 두 번 → 한 묶음 전체가 실패한다 (트랜잭션)
+	// same ID twice → the whole batch fails (transaction)
 	dup := event(domain.EventRecordCreated, "dup", time.Now())
 	testutil.MustErr(t, repo.Append(ctx, dup, dup))
 	if got, _ := repo.List(ctx, port.HistoryFilter{}); len(got) != 0 {
 		t.Fatalf("partial append must be rolled back: %+v", got)
 	}
 
-	// 저장된 데이터가 깨진 경우
+	// the stored data is corrupted
 	testutil.Exec(t, db, `INSERT INTO events (id, kind, occurred_at) VALUES ('bad-uuid', 'k', '2026-01-01T00:00:00.000000000Z')`)
 	_, err = repo.List(ctx, port.HistoryFilter{})
 	testutil.MustErr(t, err)

@@ -12,25 +12,25 @@ import (
 )
 
 const (
-	// DefaultHistoryLimit은 Limit을 지정하지 않았을 때 조회하는 이력 수이다.
+	// DefaultHistoryLimit is the number of history events returned when Limit is not set.
 	DefaultHistoryLimit = 100
-	// MaxHistoryLimit은 한 번에 조회할 수 있는 최대 이력 수이다.
+	// MaxHistoryLimit is the maximum number of history events returned at once.
 	MaxHistoryLimit = 1000
 )
 
-// HistoryService는 이력 조회·보관 기간 관리 유스케이스를 제공한다.
-// 이력 기록은 각 유스케이스가 작업 성공 후 recordEvents로 남긴다.
+// HistoryService provides the use cases for querying history and managing its retention.
+// History is recorded by each use case with recordEvents after the operation succeeds.
 type HistoryService struct {
 	history port.HistoryRepository
 }
 
-// NewHistoryService는 HistoryService를 생성한다.
+// NewHistoryService creates a HistoryService.
 func NewHistoryService(history port.HistoryRepository) *HistoryService {
 	return &HistoryService{history: history}
 }
 
-// List는 조건에 맞는 이력을 최신순으로 조회한다.
-// Limit이 0 이하면 DefaultHistoryLimit, MaxHistoryLimit보다 크면 MaxHistoryLimit으로 제한한다.
+// List returns history events matching the filter, newest first.
+// A Limit of 0 or less becomes DefaultHistoryLimit, and a Limit above MaxHistoryLimit is capped to MaxHistoryLimit.
 func (s *HistoryService) List(ctx context.Context, filter port.HistoryFilter) ([]domain.Event, error) {
 	if filter.Limit <= 0 {
 		filter.Limit = DefaultHistoryLimit
@@ -39,18 +39,18 @@ func (s *HistoryService) List(ctx context.Context, filter port.HistoryFilter) ([
 	return s.history.List(ctx, filter)
 }
 
-// Prune은 retention보다 오래된 이력을 삭제하고 삭제한 수를 반환한다.
+// Prune deletes history events older than retention and returns the number deleted.
 func (s *HistoryService) Prune(ctx context.Context, retention time.Duration) (int64, error) {
 	return s.history.DeleteBefore(ctx, time.Now().Add(-retention))
 }
 
-// invalid는 검증 오류를 domain.ErrInvalid로 감싼다 (어댑터가 400 등으로 구분할 수 있도록).
+// invalid wraps a validation error in domain.ErrInvalid (so adapters can map it to 400, etc.).
 func invalid(err error) error {
 	return fmt.Errorf("%w: %w", domain.ErrInvalid, err)
 }
 
-// recordEvents는 이력을 남긴다. 작업자(Actor)가 비어 있으면 컨텍스트의 사용자로 채운다.
-// 이력은 부가 기능이므로 저장에 실패해도 본 작업을 실패로 만들지 않고 로그만 남긴다.
+// recordEvents records history events. If Actor is empty, it is filled from the user in the context.
+// History is auxiliary, so a save failure does not fail the main operation; it is only logged.
 func recordEvents(ctx context.Context, history port.HistoryRepository, events ...domain.Event) {
 	actor := actorName(ctx)
 	for i := range events {
@@ -63,7 +63,7 @@ func recordEvents(ctx context.Context, history port.HistoryRepository, events ..
 	}
 }
 
-// describeRecord는 이력 메시지용 레코드 요약이다. 예: "A ttl=300 targets=[203.0.113.10]"
+// describeRecord summarizes a record for history messages. Example: "A ttl=300 targets=[203.0.113.10]"
 func describeRecord(r *domain.Record) string {
 	ips := make([]string, len(r.Targets))
 	for i, t := range r.Targets {
@@ -72,7 +72,7 @@ func describeRecord(r *domain.Record) string {
 	return fmt.Sprintf("%s ttl=%d value=%q targets=[%s]", r.Type, r.TTL, r.Value, strings.Join(ips, ", "))
 }
 
-// describeHealthCheck는 이력 메시지용 헬스체크 명세 요약이다.
+// describeHealthCheck summarizes a health check spec for history messages.
 func describeHealthCheck(h *domain.HealthCheck) string {
 	if h == nil {
 		return "health check disabled"

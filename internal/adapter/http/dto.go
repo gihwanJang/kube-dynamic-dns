@@ -12,7 +12,7 @@ import (
 
 const defaultTTL = 300
 
-// healthCheckDTO는 헬스체크 명세의 API 표현이다. timeout은 Go duration 문자열이다 (예: "5s").
+// healthCheckDTO is the API representation of a health check spec. timeout is a Go duration string (e.g. "5s").
 type healthCheckDTO struct {
 	Kind               domain.HealthCheckKind `json:"kind"`
 	Port               int                    `json:"port"`
@@ -54,10 +54,10 @@ func healthCheckFromDomain(h *domain.HealthCheck) *healthCheckDTO {
 	return d
 }
 
-// targetInput은 타겟 생성 요청이다.
+// targetInput is a target creation request.
 type targetInput struct {
 	IP          string            `json:"ip"`
-	SourceKind  domain.SourceKind `json:"source_kind"` // 비우면 external
+	SourceKind  domain.SourceKind `json:"source_kind"` // Defaults to external when empty
 	SourceID    string            `json:"source_id"`
 	HealthCheck *healthCheckDTO   `json:"health_check"`
 }
@@ -78,7 +78,7 @@ func (in targetInput) toDomain() (*domain.Target, error) {
 	return t, nil
 }
 
-// targetDTO는 타겟 응답이다.
+// targetDTO is a target response.
 type targetDTO struct {
 	ID          uuid.UUID         `json:"id"`
 	IP          string            `json:"ip"`
@@ -87,7 +87,7 @@ type targetDTO struct {
 	CreatedAt   time.Time         `json:"created_at"`
 	HealthCheck *healthCheckDTO   `json:"health_check,omitempty"`
 	Health      domain.Health     `json:"health"`
-	Serving     bool              `json:"serving"` // DNS에 포함되는지 (unhealthy가 아니면 true)
+	Serving     bool              `json:"serving"` // Whether it is included in DNS (true unless unhealthy)
 }
 
 func targetFromDomain(t *domain.Target) targetDTO {
@@ -105,12 +105,12 @@ func targetsFromDomain(ts []domain.Target) []targetDTO {
 	return out
 }
 
-// recordInput은 레코드 생성·수정 요청이다. 수정(PUT)에서는 targets를 무시한다.
+// recordInput is a record create/update request. targets is ignored on update (PUT).
 type recordInput struct {
 	Name    string            `json:"name"`
 	Type    domain.RecordType `json:"type"`
 	Value   string            `json:"value"`
-	TTL     int               `json:"ttl"` // 비우면 300
+	TTL     int               `json:"ttl"` // Defaults to 300 when empty
 	Targets []targetInput     `json:"targets"`
 }
 
@@ -133,7 +133,7 @@ func (in recordInput) toDomain() (*domain.Record, error) {
 	return r, nil
 }
 
-// recordDTO는 레코드 응답이다.
+// recordDTO is a record response.
 type recordDTO struct {
 	ID        uuid.UUID         `json:"id"`
 	Name      string            `json:"name"`
@@ -152,12 +152,12 @@ func recordFromDomain(r *domain.Record) recordDTO {
 	}
 }
 
-// providerRecordInput은 DNS 벤더 레코드 생성·수정 요청이다.
+// providerRecordInput is a DNS provider record create/update request.
 type providerRecordInput struct {
 	Name    string            `json:"name"`
 	Type    domain.RecordType `json:"type"`
 	Content string            `json:"content"`
-	TTL     int               `json:"ttl"` // 비우면 300
+	TTL     int               `json:"ttl"` // Defaults to 300 when empty
 	Comment string            `json:"comment"`
 }
 
@@ -169,7 +169,7 @@ func (in providerRecordInput) toDomain(id string) domain.ProviderRecord {
 	return domain.ProviderRecord{ID: id, Name: in.Name, Type: in.Type, Content: in.Content, TTL: ttl, Comment: in.Comment}
 }
 
-// syncChangeDTO, syncResultDTO는 동기화 결과 응답이다.
+// syncChangeDTO and syncResultDTO are the sync result response.
 type syncChangeDTO struct {
 	Action app.SyncAction        `json:"action"`
 	Record domain.ProviderRecord `json:"record"`
@@ -200,7 +200,7 @@ func syncResultFromApp(r app.SyncResult) syncResultDTO {
 	return out
 }
 
-// syncStatusDTO는 동기화 실행 현황 응답이다. 시각은 아직 없으면 생략한다.
+// syncStatusDTO is the sync run status response. Times that do not exist yet are omitted.
 type syncStatusDTO struct {
 	DryRun              bool                `json:"dry_run"`
 	Runs                uint64              `json:"runs"`
@@ -212,7 +212,7 @@ type syncStatusDTO struct {
 	LastResult          syncStatusResultDTO `json:"last_result"`
 }
 
-// syncStatusResultDTO는 마지막 실행의 결과 요약이다.
+// syncStatusResultDTO summarizes the result of the last run.
 type syncStatusResultDTO struct {
 	Changes       int      `json:"changes"`
 	FailedChanges int      `json:"failed_changes"`

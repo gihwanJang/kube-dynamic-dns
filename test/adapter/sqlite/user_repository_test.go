@@ -74,7 +74,7 @@ func TestUserRepository(t *testing.T) {
 func TestUserRepositoryErrors(t *testing.T) {
 	db := testutil.OpenDB(t)
 	repo := sqlite.NewUserRepository(db)
-	testutil.Exec(t, db, `INSERT INTO users VALUES ('`+uuid.NewString()+`', 'corrupt', 'h', 'viewer', 0, 'bad', 'bad')`)
+	testutil.Exec(t, db, `INSERT INTO users VALUES ('`+uuid.NewString()+`', 'corrupt', 'h', 'viewer', 0, '', 'bad', 'bad')`)
 
 	_, err := repo.GetByUsername(ctx, "corrupt")
 	testutil.MustErr(t, err)
@@ -107,7 +107,7 @@ func TestSessionRepository(t *testing.T) {
 	testutil.NoErr(t, repo.Create(ctx, session("a", now.Add(time.Hour))))
 	testutil.NoErr(t, repo.Create(ctx, session("b", now.Add(time.Hour))))
 	testutil.NoErr(t, repo.Create(ctx, session("old", now.Add(-time.Second))))
-	testutil.MustErr(t, repo.Create(ctx, session("a", now))) // 중복
+	testutil.MustErr(t, repo.Create(ctx, session("a", now))) // duplicate
 
 	got, err := repo.Get(ctx, "a")
 	testutil.NoErr(t, err)
@@ -129,7 +129,7 @@ func TestSessionRepository(t *testing.T) {
 		t.Fatalf("a err = %v", err)
 	}
 
-	// 사용자를 지우면 세션도 지워진다
+	// deleting a user also deletes its sessions
 	testutil.NoErr(t, repo.Create(ctx, session("c", now.Add(time.Hour))))
 	testutil.NoErr(t, users.Delete(ctx, alice.ID))
 	if _, err := repo.Get(ctx, "c"); !errors.Is(err, port.ErrNotFound) {
@@ -154,7 +154,7 @@ func TestSessionRepositoryErrors(t *testing.T) {
 	testutil.MustErr(t, repo.DeleteByUser(ctx, alice.ID, ""))
 	_, err = repo.DeleteExpired(testutil.Canceled(), time.Now())
 	testutil.MustErr(t, err)
-	testutil.MustErr(t, repo.Create(ctx, &domain.Session{TokenHash: "x", UserID: uuid.New()})) // 없는 사용자 (FK)
+	testutil.MustErr(t, repo.Create(ctx, &domain.Session{TokenHash: "x", UserID: uuid.New()})) // nonexistent user (FK)
 }
 
 func TestAPITokenRepository(t *testing.T) {
@@ -168,7 +168,7 @@ func TestAPITokenRepository(t *testing.T) {
 	t2 := &domain.APIToken{ID: uuid.New(), UserID: alice.ID, Name: "cd", TokenHash: "h2", Hint: "kdd_B…", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
 	testutil.NoErr(t, repo.Create(ctx, t1))
 	testutil.NoErr(t, repo.Create(ctx, t2))
-	testutil.MustErr(t, repo.Create(ctx, &domain.APIToken{ID: uuid.New(), UserID: alice.ID, TokenHash: "h1", CreatedAt: now})) // 해시 중복
+	testutil.MustErr(t, repo.Create(ctx, &domain.APIToken{ID: uuid.New(), UserID: alice.ID, TokenHash: "h1", CreatedAt: now})) // duplicate hash
 
 	got, err := repo.GetByHash(ctx, "h2")
 	testutil.NoErr(t, err)
@@ -199,7 +199,7 @@ func TestAPITokenRepository(t *testing.T) {
 		}
 	}
 
-	// 잘못 저장된 시각
+	// invalid stored timestamp
 	testutil.Exec(t, db, `UPDATE api_tokens SET last_used_at = 'bad'`)
 	_, err = repo.ListByUser(ctx, alice.ID)
 	testutil.MustErr(t, err)

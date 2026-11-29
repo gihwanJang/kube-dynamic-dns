@@ -39,7 +39,7 @@ Sync failures (for example, an expired provider token or an IP restriction on th
 
 | Where | What |
 |---|---|
-| Web UI | The "동기화 상태" (Sync status) card on the **DNS 벤더** (DNS providers) page: state, last run and success time, last error, last result. While sync is failing, a warning (`!`) appears on the DNS 벤더 menu item in the sidebar on every page |
+| Web UI | The **Sync status** card on the **DNS provider** page: state, last run and success time, last error, last result. While sync is failing, a warning (`!`) appears on the DNS provider menu item in the sidebar on every page |
 | REST API | `GET /api/v1/dns/status` (viewer or higher) |
 | Prometheus | `GET /metrics` (no authentication; disable with `METRICS_ENABLED=false`) |
 

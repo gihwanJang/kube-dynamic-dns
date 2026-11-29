@@ -25,7 +25,7 @@ import (
 	"kube-dynamic-dns/test/testutil"
 )
 
-// checker는 IP가 203.0.113.99면 실패하는 가짜 HealthChecker이다.
+// checker is a fake HealthChecker that fails when the IP is 203.0.113.99.
 type checker struct{}
 
 func (checker) Check(_ context.Context, addr netip.Addr, _ domain.HealthCheck) error {
@@ -42,11 +42,11 @@ type api struct {
 	cf       *testutil.FakeCloudflare
 	services app.Services
 
-	// 요청 자격 증명. token이 있으면 Bearer, cookie가 있으면 세션 쿠키(+csrf 헤더)를 보낸다.
+	// Request credentials. With token it sends a Bearer token; with cookie it sends the session cookie (+ CSRF header).
 	token  string
 	cookie string
 	csrf   string
-	// 역할별 사용자와 API 토큰 (admin·editor·viewer)
+	// per-role users and API tokens (admin, editor, viewer)
 	users  map[domain.Role]*domain.User
 	tokens map[domain.Role]string
 	last   *httptest.ResponseRecorder
@@ -60,11 +60,11 @@ func withWeb(web fs.FS) option {
 	return func(_ *app.Services, o *httpadapter.Options) { o.Web = web }
 }
 
-// password는 테스트 사용자의 비밀번호이다.
+// password returns the password of the test user for role.
 func password(role domain.Role) string { return "password-" + string(role) }
 
-// newAPI는 실제 SQLite·가짜 Cloudflare·가짜 HealthChecker로 전체 API를 조립한다.
-// 역할별 사용자(이름 = 역할)와 API 토큰을 만들고, 기본으로 admin 토큰으로 요청한다.
+// newAPI assembles the full API with real SQLite, a fake Cloudflare, and a fake HealthChecker.
+// It creates a user (name = role) and an API token per role, and sends requests with the admin token by default.
 func newAPI(t *testing.T, opts ...option) *api {
 	gin.SetMode(gin.TestMode)
 	db := testutil.OpenDB(t)
@@ -107,14 +107,14 @@ func newAPI(t *testing.T, opts ...option) *api {
 	return a
 }
 
-// as는 역할의 API 토큰으로 요청하도록 바꾼다.
+// as switches requests to use the API token of the given role.
 func (a *api) as(role domain.Role) *api {
 	a.token, a.cookie, a.csrf = a.tokens[role], "", ""
 	return a
 }
 
-// call은 요청을 보내고 상태 코드와 응답 본문(JSON 디코딩)을 반환한다.
-// body가 string이면 그대로, 아니면 JSON으로 보낸다.
+// call sends a request and returns the status code and the response body (JSON-decoded).
+// If body is a string it is sent as is; otherwise it is sent as JSON.
 func (a *api) call(method, path string, body any) (int, map[string]any) {
 	a.t.Helper()
 	var reader io.Reader
@@ -143,7 +143,7 @@ func (a *api) call(method, path string, body any) (int, map[string]any) {
 	w := httptest.NewRecorder()
 	a.engine.ServeHTTP(w, req)
 	a.last = w
-	checkContract(a.t, method, req.URL.Path, w) // 모든 응답이 api/openapi.yaml과 일치하는지
+	checkContract(a.t, method, req.URL.Path, w) // every response must match api/openapi.yaml
 
 	var out map[string]any
 	if w.Body.Len() > 0 {
@@ -152,7 +152,7 @@ func (a *api) call(method, path string, body any) (int, map[string]any) {
 	return w.Code, out
 }
 
-// login은 세션 쿠키로 로그인하고 이후 요청을 쿠키(+CSRF 헤더)로 보내도록 바꾼다.
+// login logs in with a session cookie and switches subsequent requests to the cookie (+ CSRF header).
 func (a *api) login(username, pw string) map[string]any {
 	a.t.Helper()
 	a.token, a.cookie, a.csrf = "", "", ""
@@ -169,7 +169,7 @@ func (a *api) login(username, pw string) map[string]any {
 	return out
 }
 
-// must는 기대한 상태 코드인지 확인하고 본문을 반환한다.
+// must checks that the status code is as expected and returns the body.
 func (a *api) must(want int, method, path string, body any) map[string]any {
 	a.t.Helper()
 	got, out := a.call(method, path, body)

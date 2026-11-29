@@ -1,11 +1,11 @@
-// Package healthcheck는 port.HealthChecker의 방식별 구현을 제공한다.
+// Package healthcheck provides per-kind implementations of port.HealthChecker.
 //
-//   - HTTPChecker: http/https. 응답 코드로 판단 (Kubernetes httpGet probe와 같은 규칙)
-//   - TCPChecker:  tcp. 연결 성공 여부로 판단
+//   - HTTPChecker: http/https. Judged by the response status code (same rules as a Kubernetes httpGet probe)
+//   - TCPChecker:  tcp. Judged by whether the connection succeeds
 //   - GRPCChecker: grpc. gRPC Health Checking Protocol(grpc.health.v1.Health/Check)
 //
-// Default는 모든 기본 구현을 등록한 port.HealthCheckers를 반환한다.
-// 새 방식은 port.HealthChecker를 구현하고 등록부에 추가하면 된다.
+// Default returns a port.HealthCheckers with all built-in implementations registered.
+// To add a new kind, implement port.HealthChecker and add it to the registry.
 package healthcheck
 
 import (
@@ -13,7 +13,7 @@ import (
 	"kube-dynamic-dns/internal/port"
 )
 
-// Default는 기본 제공 HealthChecker를 모두 등록한 등록부를 반환한다.
+// Default returns a registry with all built-in HealthCheckers registered.
 func Default() port.HealthCheckers {
 	httpChecker := NewHTTPChecker()
 	return port.HealthCheckers{

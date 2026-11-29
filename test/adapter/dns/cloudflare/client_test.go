@@ -61,7 +61,7 @@ func TestCRUD(t *testing.T) {
 
 func TestListFiltersAndPagination(t *testing.T) {
 	f := testutil.NewFakeCloudflare(t)
-	for i := range 250 { // 페이지 크기(100)보다 많이
+	for i := range 250 { // more than the page size (100)
 		f.Seed(testutil.FakeRecord{Name: "api.example.com", Type: "A", Content: fmt.Sprintf("10.0.%d.%d", i/250, i%250), TTL: 300})
 	}
 	f.Seed(testutil.FakeRecord{Name: "api.example.com", Type: "TXT", Content: "hello", TTL: 300})
@@ -104,7 +104,7 @@ func TestProxied(t *testing.T) {
 	testutil.NoErr(t, err)
 
 	recs := f.Records()
-	// A는 프록시 + TTL 자동(1), TXT는 프록시 불가라 그대로
+	// A is proxied with automatic TTL (1); TXT cannot be proxied so it stays as is
 	if !recs[0].Proxied || recs[0].TTL != 1 {
 		t.Errorf("A record = %+v, want proxied with ttl 1", recs[0])
 	}
@@ -159,7 +159,7 @@ func TestAPIErrors(t *testing.T) {
 	})
 }
 
-// fixedServer는 항상 같은 응답을 돌려주는 서버이다.
+// fixedServer is a server that always returns the same response.
 func fixedServer(t *testing.T, status int, body string) *cloudflare.Client {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
@@ -203,7 +203,7 @@ func TestTransportErrors(t *testing.T) {
 	})
 
 	t.Run("default config", func(t *testing.T) {
-		// 기본 BaseURL·HTTP 클라이언트로 생성된다. 취소된 컨텍스트라 실제 호출은 나가지 않는다.
+		// Created with the default BaseURL and HTTP client. The context is canceled, so no real call goes out.
 		c := cloudflare.New(cloudflare.Config{APIToken: "t", ZoneID: "z"})
 		_, err := c.GetRecord(testutil.Canceled(), "x")
 		if !errors.Is(err, context.Canceled) {

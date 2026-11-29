@@ -41,7 +41,7 @@ func portOf(t *testing.T, rawURL string) int {
 	return p
 }
 
-// closedPort는 아무도 듣고 있지 않은 포트를 반환한다.
+// closedPort returns a port that nothing is listening on.
 func closedPort(t *testing.T) int {
 	return testutil.FreePort(t)
 }
@@ -83,11 +83,11 @@ func TestHTTPChecker(t *testing.T) {
 	if gotPath != "/" {
 		t.Errorf("default path = %q, want /", gotPath)
 	}
-	testutil.NoErr(t, check(t, c, spec("/redirect", 0))) // 3xx는 정상, 리다이렉트는 따라가지 않음
+	testutil.NoErr(t, check(t, c, spec("/redirect", 0))) // 3xx counts as healthy; redirects are not followed
 	testutil.NoErr(t, check(t, c, spec("/nocontent", 204)))
-	testutil.MustErr(t, check(t, c, spec("/", 204))) // 기대 코드 불일치
+	testutil.MustErr(t, check(t, c, spec("/", 204))) // unexpected status code
 	testutil.MustErr(t, check(t, c, spec("/fail", 0)))
-	testutil.MustErr(t, check(t, c, spec("/%zz", 0))) // 잘못된 경로
+	testutil.MustErr(t, check(t, c, spec("/%zz", 0))) // invalid path
 
 	withHost := spec("/", 0)
 	withHost.Host = "api.example.com"
@@ -108,7 +108,7 @@ func TestHTTPSChecker(t *testing.T) {
 	c := healthcheck.NewHTTPChecker()
 	spec := domain.HealthCheck{Kind: domain.HealthCheckHTTPS, Port: portOf(t, srv.URL)}
 
-	// 자체 서명 인증서라 검증하면 실패하고, 검증을 생략하면 성공한다.
+	// The certificate is self-signed, so verification fails and skipping verification succeeds.
 	testutil.MustErr(t, check(t, c, spec))
 	spec.InsecureSkipVerify = true
 	testutil.NoErr(t, check(t, c, spec))
@@ -133,7 +133,7 @@ func TestTCPChecker(t *testing.T) {
 	testutil.MustErr(t, check(t, c, domain.HealthCheck{Kind: domain.HealthCheckTCP, Port: closedPort(t)}))
 }
 
-// grpcHealthServer는 gRPC Health 서비스를 띄우고 상태 설정용 서버를 반환한다.
+// grpcHealthServer starts a gRPC Health service and returns the server used to set its status.
 func grpcHealthServer(t *testing.T) (*grpc.Server, *health.Server) {
 	hs := health.NewServer()
 	hs.SetServingStatus("up", healthpb.HealthCheckResponse_SERVING)
@@ -155,13 +155,13 @@ func TestGRPCChecker(t *testing.T) {
 		return domain.HealthCheck{Kind: domain.HealthCheckGRPC, Port: l.Addr().(*net.TCPAddr).Port, Service: service, Host: "api.example.com"}
 	}
 
-	testutil.NoErr(t, check(t, c, spec("")))   // 서버 전체
-	testutil.NoErr(t, check(t, c, spec("up"))) // 특정 서비스
+	testutil.NoErr(t, check(t, c, spec("")))   // whole server
+	testutil.NoErr(t, check(t, c, spec("up"))) // specific service
 	err = check(t, c, spec("down"))
 	if err == nil || !strings.Contains(err.Error(), "NOT_SERVING") {
 		t.Errorf("down service err = %v, want NOT_SERVING", err)
 	}
-	testutil.MustErr(t, check(t, c, spec("missing"))) // 등록되지 않은 서비스 → NotFound
+	testutil.MustErr(t, check(t, c, spec("missing"))) // unregistered service → NotFound
 
 	refused := spec("")
 	refused.Port = closedPort(t)
@@ -170,7 +170,7 @@ func TestGRPCChecker(t *testing.T) {
 
 func TestGRPCCheckerTLS(t *testing.T) {
 	gs, _ := grpcHealthServer(t)
-	// grpc.Server는 http.Handler이므로 HTTP/2 TLS 테스트 서버로 띄울 수 있다.
+	// grpc.Server is an http.Handler, so it can run on an HTTP/2 TLS test server.
 	srv := httptest.NewUnstartedServer(gs)
 	srv.EnableHTTP2 = true
 	srv.StartTLS()
@@ -179,7 +179,7 @@ func TestGRPCCheckerTLS(t *testing.T) {
 	c := healthcheck.NewGRPCChecker()
 	spec := domain.HealthCheck{Kind: domain.HealthCheckGRPC, Port: portOf(t, srv.URL), TLS: true}
 
-	testutil.MustErr(t, check(t, c, spec)) // 자체 서명 인증서 검증 실패
+	testutil.MustErr(t, check(t, c, spec)) // self-signed certificate verification fails
 	spec.InsecureSkipVerify = true
 	testutil.NoErr(t, check(t, c, spec))
 }

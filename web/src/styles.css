@@ -110,6 +110,15 @@ h2 {
   flex: 1;
 }
 .sidebar nav a,
+.locale-select {
+  width: auto;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.brand .locale-select {
+  margin-left: auto;
+  font-weight: 400;
+}
 .account-link {
   padding: 8px 10px;
   border-radius: 6px;

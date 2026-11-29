@@ -7,16 +7,16 @@ import { deferred, fail } from './server'
 
 const records = { 'GET /records': { items: [] } }
 
-describe('로그인', () => {
-  it('세션을 확인하는 동안 불러오는 중을 보여 준다', async () => {
+describe('login', () => {
+  it('shows a loading state while checking the session', async () => {
     const me = deferred()
     renderApp('/', null, { 'GET /auth/me': () => me.promise })
-    expect(screen.getByText('불러오는 중…')).toBeInTheDocument()
+    expect(await screen.findByText('불러오는 중…')).toBeInTheDocument()
     me.resolve(fail(401, 'authentication required'))
     expect(await screen.findByRole('button', { name: '로그인' })).toBeInTheDocument()
   })
 
-  it('로그인하면 CSRF 토큰을 기억하고 레코드 화면으로 간다', async () => {
+  it('remembers the CSRF token after login and opens the records page', async () => {
     const login = deferred()
     const { user, server } = renderApp('/', null, { 'POST /auth/login': () => login.promise, ...records, 'POST /records': {} })
     await user.type(await screen.findByLabelText('사용자 이름'), 'editor')
@@ -30,7 +30,7 @@ describe('로그인', () => {
     expect(screen.queryByRole('link', { name: '사용자' })).not.toBeInTheDocument()
   })
 
-  it('로그인에 실패하면 오류를 보여 준다', async () => {
+  it('shows an error when login fails', async () => {
     const { user } = renderApp('/', null, { 'POST /auth/login': fail(401, 'invalid username or password') })
     await user.type(await screen.findByLabelText('사용자 이름'), 'x')
     await user.type(screen.getByLabelText('비밀번호'), 'y')
@@ -38,7 +38,7 @@ describe('로그인', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('invalid username or password')
   })
 
-  it('세션 확인이 401이 아닌 이유로 실패하면 콘솔에 남기고 로그인 화면을 보여 준다', async () => {
+  it('logs a non-401 session check failure and shows the login page', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     renderApp('/', null, { 'GET /auth/me': fail(500, 'internal error') })
     expect(await screen.findByRole('button', { name: '로그인' })).toBeInTheDocument()
@@ -46,24 +46,24 @@ describe('로그인', () => {
   })
 })
 
-describe('레이아웃과 라우팅', () => {
-  it('admin에게만 사용자 메뉴를 보여 준다', async () => {
+describe('layout and routing', () => {
+  it('shows the users menu only to admins', async () => {
     renderApp('/', 'admin', records)
     expect(await screen.findByRole('link', { name: '사용자' })).toHaveAttribute('href', '/users')
     expect(screen.getByRole('link', { name: /admin/ })).toHaveAttribute('href', '/account')
   })
 
-  it('admin이 아니면 /users에서 레코드로 돌려보낸다', async () => {
+  it('redirects non-admins from /users to records', async () => {
     renderApp('/users', 'editor', records)
     expect(await screen.findByRole('heading', { name: '레코드' })).toBeInTheDocument()
   })
 
-  it('모르는 경로는 레코드로 돌려보낸다', async () => {
+  it('redirects unknown paths to records', async () => {
     renderApp('/nope', 'viewer', records)
     expect(await screen.findByRole('heading', { name: '레코드' })).toBeInTheDocument()
   })
 
-  it('메뉴로 화면을 옮겨 다닌다', async () => {
+  it('navigates between pages with the menu', async () => {
     const { user } = renderApp('/records', 'viewer', {
       ...records,
       'GET /targets': { items: [] },
@@ -78,7 +78,7 @@ describe('레이아웃과 라우팅', () => {
     expect(await screen.findByRole('heading', { name: '내 계정' })).toBeInTheDocument()
   })
 
-  it('동기화가 실패 중이면 어느 화면에서든 DNS 벤더 메뉴에 경고를 띄우고, 화면을 옮길 때 다시 확인한다', async () => {
+  it('flags the DNS menu on every page while sync is failing and rechecks on navigation', async () => {
     const { user, server } = renderApp('/records', 'viewer', {
       ...records,
       'GET /targets': { items: [] },
@@ -93,7 +93,7 @@ describe('레이아웃과 라우팅', () => {
     expect(server.requests('GET /dns/status')).toHaveLength(2)
   })
 
-  it('DNS 벤더가 설정되지 않았으면 메뉴 경고 없이 넘어간다', async () => {
+  it('shows no menu warning when no DNS provider is configured', async () => {
     const { server } = renderApp('/records', 'viewer', { ...records, 'GET /dns/status': fail(503, 'dns provider is not configured') })
     await screen.findByRole('heading', { name: '레코드' })
     await waitFor(() => expect(server.requests('GET /dns/status')).toHaveLength(1))
@@ -101,20 +101,20 @@ describe('레이아웃과 라우팅', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('로그아웃하면 로그인 화면으로 돌아간다', async () => {
+  it('returns to the login page after logout', async () => {
     const { user, server } = renderApp('/', 'viewer', { ...records, 'POST /auth/logout': undefined })
     await user.click(await screen.findByRole('button', { name: '로그아웃' }))
     expect(await screen.findByRole('button', { name: '로그인' })).toBeInTheDocument()
     expect(server.requests('POST /auth/logout')[0].headers['X-CSRF-Token']).toBe('csrf-viewer')
   })
 
-  it('로그아웃 요청이 실패해도 로그아웃 상태가 된다', async () => {
+  it('logs out even if the logout request fails', async () => {
     const { user } = renderApp('/', 'viewer', { ...records, 'POST /auth/logout': fail(500, 'internal error') })
     await user.click(await screen.findByRole('button', { name: '로그아웃' }))
     expect(await screen.findByRole('button', { name: '로그인' })).toBeInTheDocument()
   })
 
-  it('세션이 만료되어 API가 401을 주면 로그인 화면으로 간다', async () => {
+  it('goes to the login page when the API returns 401 for an expired session', async () => {
     const { user, server } = renderApp('/', 'viewer', { ...records, 'GET /targets': fail(401, 'session expired') })
     await screen.findByRole('heading', { name: '레코드' })
     server.on('GET /records', { items: [record()] })
@@ -124,7 +124,7 @@ describe('레이아웃과 라우팅', () => {
 })
 
 describe('useAuth', () => {
-  it('AuthProvider 밖에서 쓰면 오류를 던진다', () => {
+  it('throws outside AuthProvider', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     function Bare() {
       useAuth()
@@ -135,10 +135,10 @@ describe('useAuth', () => {
 })
 
 describe('main', () => {
-  it('#root에 앱을 띄운다', async () => {
+  it('mounts the app on #root', async () => {
     document.body.innerHTML = '<div id="root"></div>'
     const { mockServer } = await import('./server')
-    mockServer({ 'GET /auth/me': fail(401, 'authentication required') })
+    mockServer({ 'GET /auth/me': fail(401, 'authentication required'), 'GET /config': { default_locale: '', locales: ['en', 'ko'] } })
     await import('../../src/main')
     await waitFor(() => expect(document.querySelector('.login')).not.toBeNull())
   })

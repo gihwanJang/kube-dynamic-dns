@@ -8,33 +8,33 @@ import (
 	"github.com/google/uuid"
 )
 
-// TargetRepository는 DNS 타겟(IP) 저장 및 조회를 위한 인터페이스이다.
-// Target은 Record에 종속되지 않는 독립 엔티티이며,
-// 여러 Record에서 공유될 수 있다.
+// TargetRepository is the interface for storing and querying DNS targets (IPs).
+// A Target is an independent entity not owned by any Record
+// and can be shared across Records.
 type TargetRepository interface {
-	// Create는 타겟을 IP 기준으로 저장한다.
-	// 이미 존재하는 IP면 새로 저장하지 않고 기존 행을 유지하며,
-	// 저장된 값(기존 ID, source_kind, source_id, created_at)으로 target을 덮어쓴다.
-	// 따라서 호출 후 target.ID는 항상 DB에 실제로 저장된 ID이다.
+	// Create stores a target keyed by IP.
+	// If the IP already exists, nothing new is stored and the existing row is kept;
+	// target is overwritten with the stored values (existing ID, source_kind, source_id, created_at).
+	// As a result, target.ID is always the ID actually stored in the DB after the call.
 	Create(ctx context.Context, target *domain.Target) error
 
-	// GetByID는 ID로 타겟을 조회한다. 없으면 ErrNotFound를 반환한다.
+	// GetByID returns a target by ID. It returns ErrNotFound if none exists.
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.Target, error)
 
-	// GetByIP는 IP로 타겟을 조회한다. 없으면 ErrNotFound를 반환한다.
+	// GetByIP returns a target by IP. It returns ErrNotFound if none exists.
 	GetByIP(ctx context.Context, ip string) (*domain.Target, error)
 
-	// List는 모든 타겟을 조회한다.
+	// List returns all targets.
 	List(ctx context.Context) ([]*domain.Target, error)
 
-	// Delete는 타겟을 삭제한다 (연관 테이블은 CASCADE로 삭제됨). 없으면 ErrNotFound를 반환한다.
+	// Delete deletes a target (association rows are deleted by CASCADE). It returns ErrNotFound if none exists.
 	Delete(ctx context.Context, id uuid.UUID) error
 
-	// UpdateHealthCheck는 타겟의 검사 명세를 바꾼다. nil이면 검사 설정을 제거한다.
-	// 명세가 바뀌면 이전 검사 결과는 의미가 없으므로 상태를 unknown으로 초기화한다.
-	// 없으면 ErrNotFound를 반환한다.
+	// UpdateHealthCheck changes the target's check spec. nil removes the check configuration.
+	// When the spec changes, previous results are meaningless, so the status is reset to unknown.
+	// It returns ErrNotFound if none exists.
 	UpdateHealthCheck(ctx context.Context, id uuid.UUID, spec *domain.HealthCheck) error
 
-	// UpdateHealth는 타겟의 최근 검사 상태를 저장한다. 없으면 ErrNotFound를 반환한다.
+	// UpdateHealth stores the target's latest check status. It returns ErrNotFound if none exists.
 	UpdateHealth(ctx context.Context, id uuid.UUID, health domain.Health) error
 }

@@ -14,18 +14,18 @@ import (
 )
 
 const (
-	// sessionCookie는 세션 토큰 쿠키 이름이다 (HttpOnly, SameSite=Strict).
+	// sessionCookie is the name of the session token cookie (HttpOnly, SameSite=Strict).
 	sessionCookie = "kdd_session"
-	// csrfHeader는 쿠키로 인증한 요청이 상태를 바꿀 때 보내야 하는 헤더이다.
+	// csrfHeader is the header a cookie-authenticated request must send when it changes state.
 	csrfHeader = "X-CSRF-Token"
 
 	ctxUser    = "auth.user"
 	ctxSession = "auth.session"
 )
 
-// authenticate는 Bearer API 토큰 또는 세션 쿠키로 사용자를 확인한다.
-// 쿠키로 인증한 요청이 GET/HEAD/OPTIONS가 아니면 세션의 CSRF 토큰과 X-CSRF-Token 헤더가 같아야 한다.
-// 확인한 사용자는 요청 컨텍스트(app.WithActor)에 담겨 권한 확인과 이력 기록에 쓰인다.
+// authenticate identifies the user by a Bearer API token or the session cookie.
+// For cookie-authenticated requests other than GET/HEAD/OPTIONS, the X-CSRF-Token header must match the session's CSRF token.
+// The identified user is stored in the request context (app.WithActor) for authorization checks and history recording.
 func (h *AppHandler) authenticate(c *gin.Context) {
 	ctx := c.Request.Context()
 	var user *domain.User
@@ -38,7 +38,7 @@ func (h *AppHandler) authenticate(c *gin.Context) {
 		user, session, err = h.s.Auth.AuthenticateSession(ctx, token)
 		if err == nil && !safeMethod(c.Request.Method) &&
 			subtle.ConstantTimeCompare([]byte(c.GetHeader(csrfHeader)), []byte(session.CSRFToken)) != 1 {
-			c.AbortWithStatusJSON(http.StatusForbidden, errorBody{Error: "missing or invalid " + csrfHeader + " header"})
+			respond(c, http.StatusForbidden, codeForbidden, "missing or invalid "+csrfHeader+" header")
 			return
 		}
 		c.Set(ctxSession, session)
@@ -47,9 +47,9 @@ func (h *AppHandler) authenticate(c *gin.Context) {
 	}
 
 	if err != nil {
-		if statusOf(err, 0) == http.StatusUnauthorized {
+		if status, _ := classify(err, 0, ""); status == http.StatusUnauthorized {
 			c.Header("WWW-Authenticate", `Bearer realm="kube-dynamic-dns"`)
-			c.AbortWithStatusJSON(http.StatusUnauthorized, errorBody{Error: "unauthorized"})
+			respond(c, http.StatusUnauthorized, codeUnauthenticated, "unauthorized")
 			return
 		}
 		fail(c, err)
@@ -61,11 +61,11 @@ func (h *AppHandler) authenticate(c *gin.Context) {
 	c.Next()
 }
 
-// requireRole은 사용자 역할이 required 이상인지 확인한다. authenticate 뒤에 와야 한다.
+// requireRole checks that the user's role is at least required. It must come after authenticate.
 func requireRole(required domain.Role) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !currentUser(c).Role.Allows(required) {
-			c.AbortWithStatusJSON(http.StatusForbidden, errorBody{Error: "requires role " + string(required) + " or higher"})
+			respond(c, http.StatusForbidden, codeForbidden, "requires role "+string(required)+" or higher")
 			return
 		}
 		c.Next()
@@ -80,7 +80,7 @@ func currentUser(c *gin.Context) *domain.User {
 	return c.MustGet(ctxUser).(*domain.User)
 }
 
-// currentSession은 세션 쿠키로 인증한 경우의 세션이다. API 토큰이면 nil.
+// currentSession returns the session when the request was authenticated by the session cookie, or nil for an API token.
 func currentSession(c *gin.Context) *domain.Session {
 	s, _ := c.Get(ctxSession)
 	session, _ := s.(*domain.Session)
@@ -95,14 +95,14 @@ type loginInput struct {
 type sessionDTO struct {
 	User      *domain.User `json:"user"`
 	Method    string       `json:"auth_method"`          // session | token
-	CSRFToken string       `json:"csrf_token,omitempty"` // 세션일 때만
-	ExpiresAt time.Time    `json:"expires_at,omitzero"`  // 세션일 때만
+	CSRFToken string       `json:"csrf_token,omitempty"` // Sessions only
+	ExpiresAt time.Time    `json:"expires_at,omitzero"`  // Sessions only
 }
 
-// login은 세션 쿠키를 발급한다. 다른 사이트의 폼이 로그인시키지 못하도록 JSON 본문만 받는다.
+// login issues a session cookie. It accepts only a JSON body so that forms on other sites cannot log the user in.
 func (h *AppHandler) login(c *gin.Context) {
 	if c.ContentType() != "application/json" {
-		c.JSON(http.StatusUnsupportedMediaType, errorBody{Error: "content type must be application/json"})
+		respond(c, http.StatusUnsupportedMediaType, codeUnsupportedMediaType, "content type must be application/json")
 		return
 	}
 	var in loginInput
@@ -111,8 +111,8 @@ func (h *AppHandler) login(c *gin.Context) {
 	}
 	res, err := h.s.Auth.Login(c.Request.Context(), in.Username, in.Password)
 	if err != nil {
-		if statusOf(err, 0) == http.StatusUnauthorized {
-			c.JSON(http.StatusUnauthorized, errorBody{Error: "invalid username or password"})
+		if status, _ := classify(err, 0, ""); status == http.StatusUnauthorized {
+			respond(c, http.StatusUnauthorized, codeUnauthenticated, "invalid username or password")
 			return
 		}
 		fail(c, err)
@@ -127,7 +127,7 @@ func (h *AppHandler) setSessionCookie(c *gin.Context, value string, maxAge int) 
 	c.SetCookie(sessionCookie, value, maxAge, "/", "", h.opts.CookieSecure, true)
 }
 
-// logout은 세션을 지우고 쿠키를 만료시킨다. API 토큰으로 호출하면 아무것도 하지 않는다.
+// logout deletes the session and expires the cookie. It does nothing when called with an API token.
 func (h *AppHandler) logout(c *gin.Context) {
 	if currentSession(c) != nil {
 		token, _ := c.Cookie(sessionCookie)
@@ -153,7 +153,7 @@ type changePasswordInput struct {
 	NewPassword     string `json:"new_password"`
 }
 
-// changePassword는 본인 비밀번호를 바꾼다. 지금 쓰는 세션을 뺀 다른 세션은 모두 끊긴다.
+// changePassword changes the caller's own password. All other sessions except the current one are terminated.
 func (h *AppHandler) changePassword(c *gin.Context) {
 	var in changePasswordInput
 	if !bindJSON(c, &in) {
@@ -170,6 +170,24 @@ func (h *AppHandler) changePassword(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+type localeInput struct {
+	Locale domain.Locale `json:"locale"`
+}
+
+// setLocale saves the caller's preferred UI language ("" clears it) and returns the updated user.
+func (h *AppHandler) setLocale(c *gin.Context) {
+	var in localeInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	user, err := h.s.Auth.SetLocale(c.Request.Context(), in.Locale)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, user)
+}
+
 func (h *AppHandler) listTokens(c *gin.Context) {
 	tokens, err := h.s.Auth.ListTokens(c.Request.Context())
 	if err != nil {
@@ -181,12 +199,12 @@ func (h *AppHandler) listTokens(c *gin.Context) {
 
 type createTokenInput struct {
 	Name      string `json:"name"`
-	ExpiresIn string `json:"expires_in"` // Go duration (예: "720h"), 비우면 만료 없음
+	ExpiresIn string `json:"expires_in"` // Go duration (e.g. "720h"); empty means no expiry
 }
 
 type createdTokenDTO struct {
 	Token  *domain.APIToken `json:"token"`
-	Secret string           `json:"secret"` // 토큰 원문. 이 응답에서만 볼 수 있다
+	Secret string           `json:"secret"` // Raw token. Only visible in this response
 }
 
 func (h *AppHandler) createToken(c *gin.Context) {

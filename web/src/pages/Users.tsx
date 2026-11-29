@@ -1,17 +1,19 @@
 import { useState, type FormEvent } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
-import { Card, ErrorBox, Field, Loading, PageHeader, RoleBadge, formatTime } from '../components/ui'
+import { Card, ErrorBox, Field, Loading, PageHeader, RoleBadge } from '../components/ui'
 import { useAction, useResource } from '../hooks'
+import { useI18n, type MessageKey } from '../i18n'
 import { roles, type List, type Role, type User } from '../types'
 
-const roleHelp: Record<Role, string> = {
-  viewer: '조회만',
-  editor: '레코드·타겟·헬스체크·DNS 변경, 동기화',
-  admin: '사용자 관리 포함 전체',
+const roleHelp: Record<Role, MessageKey> = {
+  viewer: 'users.role.viewer',
+  editor: 'users.role.editor',
+  admin: 'users.role.admin',
 }
 
 export function UsersPage() {
+  const { t, formatTime } = useI18n()
   const { user: me } = useAuth()
   const users = useResource(() => api.get<List<User>>('/users'), [])
   const action = useAction()
@@ -24,12 +26,12 @@ export function UsersPage() {
     })
 
   const resetPassword = (u: User) => {
-    const password = prompt(`${u.username}의 새 비밀번호 (8자 이상). 이 사용자의 로그인 세션은 모두 끊깁니다.`)
+    const password = prompt(t('users.resetPasswordPrompt', { name: u.username }))
     if (password) update(u, { password })
   }
 
   const remove = (u: User) => {
-    if (!confirm(`사용자 ${u.username}을(를) 삭제할까요? API 토큰도 함께 삭제됩니다.`)) return
+    if (!confirm(t('users.deleteConfirm', { name: u.username }))) return
     void action.run(async () => {
       await api.del(`/users/${u.id}`)
       users.reload()
@@ -39,14 +41,14 @@ export function UsersPage() {
   return (
     <>
       <PageHeader
-        title="사용자"
+        title={t('users.title')}
         actions={
           <button className="btn btn-primary" onClick={() => setCreating(!creating)}>
-            {creating ? '닫기' : '새 사용자'}
+            {creating ? t('users.close') : t('users.new')}
           </button>
         }
       >
-        역할: {roles.map((r) => `${r}(${roleHelp[r]})`).join(' · ')}
+        {t('users.rolesLabel', { roles: roles.map((r) => `${r}(${t(roleHelp[r])})`).join(' · ') })}
       </PageHeader>
       {creating && (
         <NewUserForm
@@ -63,10 +65,10 @@ export function UsersPage() {
           <table>
             <thead>
               <tr>
-                <th>사용자</th>
-                <th>역할</th>
-                <th>상태</th>
-                <th>생성</th>
+                <th>{t('users.col.user')}</th>
+                <th>{t('users.col.role')}</th>
+                <th>{t('users.col.status')}</th>
+                <th>{t('users.col.created')}</th>
                 <th />
               </tr>
             </thead>
@@ -76,7 +78,7 @@ export function UsersPage() {
                 return (
                   <tr key={u.id} className={u.disabled ? 'dimmed' : ''}>
                     <td className="strong">
-                      {u.username} {self && <span className="muted small">(나)</span>}
+                      {u.username} {self && <span className="muted small">{t('users.me')}</span>}
                     </td>
                     <td>
                       {self ? (
@@ -90,20 +92,20 @@ export function UsersPage() {
                       )}
                     </td>
                     <td>
-                      {u.disabled ? <span className="badge badge-unhealthy">비활성</span> : <span className="badge badge-healthy">활성</span>}
+                      {u.disabled ? <span className="badge badge-unhealthy">{t('users.disabled')}</span> : <span className="badge badge-healthy">{t('users.enabled')}</span>}
                     </td>
                     <td className="muted small">{formatTime(u.created_at)}</td>
                     <td className="right nowrap">
                       {!self && (
                         <>
                           <button className="btn btn-ghost btn-sm" disabled={action.busy} onClick={() => update(u, { disabled: !u.disabled })}>
-                            {u.disabled ? '활성화' : '비활성화'}
+                            {u.disabled ? t('users.enable') : t('users.disable')}
                           </button>
                           <button className="btn btn-ghost btn-sm" disabled={action.busy} onClick={() => resetPassword(u)}>
-                            비밀번호 재설정
+                            {t('users.resetPassword')}
                           </button>
                           <button className="btn btn-ghost btn-sm text-danger" disabled={action.busy} onClick={() => remove(u)}>
-                            삭제
+                            {t('common.delete')}
                           </button>
                         </>
                       )}
@@ -123,6 +125,7 @@ function NewUserForm({ onCreated }: { onCreated: () => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<Role>('viewer')
+  const { t } = useI18n()
   const { busy, error, run } = useAction()
 
   const submit = (e: FormEvent) => {
@@ -134,16 +137,16 @@ function NewUserForm({ onCreated }: { onCreated: () => void }) {
   }
 
   return (
-    <Card title="새 사용자">
+    <Card title={t('users.new')}>
       <form className="form-grid" onSubmit={submit}>
         <ErrorBox error={error} />
-        <Field label="사용자 이름" hint="3–32자, 영문 소문자·숫자·. _ -">
+        <Field label={t('users.form.username')} hint={t('users.form.usernameHint')}>
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" required />
         </Field>
-        <Field label="비밀번호" hint="8자 이상">
+        <Field label={t('users.form.password')} hint={t('users.form.passwordHint')}>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
         </Field>
-        <Field label="역할" hint={roleHelp[role]}>
+        <Field label={t('users.form.role')} hint={t(roleHelp[role])}>
           <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
             {roles.map((r) => (
               <option key={r}>{r}</option>
@@ -152,7 +155,7 @@ function NewUserForm({ onCreated }: { onCreated: () => void }) {
         </Field>
         <div className="form-actions">
           <button className="btn btn-primary" disabled={busy}>
-            만들기
+            {t('common.create')}
           </button>
         </div>
       </form>

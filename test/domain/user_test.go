@@ -39,9 +39,9 @@ func TestUserValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []*domain.User{
-		domain.NewUser("ab", domain.RoleViewer),     // 너무 짧음
-		domain.NewUser("-alice", domain.RoleViewer), // 기호로 시작
-		domain.NewUser("al ice", domain.RoleViewer), // 공백
+		domain.NewUser("ab", domain.RoleViewer),     // too short
+		domain.NewUser("-alice", domain.RoleViewer), // starts with a symbol
+		domain.NewUser("al ice", domain.RoleViewer), // whitespace
 		domain.NewUser(strings.Repeat("a", 33), domain.RoleViewer),
 		domain.NewUser("alice", "root"),
 	} {
@@ -54,11 +54,11 @@ func TestUserValidate(t *testing.T) {
 func TestValidatePassword(t *testing.T) {
 	for pw, ok := range map[string]bool{
 		"short":                 false,
-		"비밀번호는여덟글자":             true, // 글자 수 기준
+		"비밀번호는여덟글자":             true, // counted in characters
 		"exactly8":              true,
 		strings.Repeat("a", 72): true,
-		strings.Repeat("a", 73): false, // bcrypt 한계
-		strings.Repeat("가", 25): false, // 75바이트
+		strings.Repeat("a", 73): false, // bcrypt limit
+		strings.Repeat("가", 25): false, // 75 bytes
 	} {
 		if err := domain.ValidatePassword(pw); (err == nil) != ok {
 			t.Errorf("ValidatePassword(%q) = %v", pw, err)

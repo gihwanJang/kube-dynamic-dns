@@ -1,17 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { Card, HealthBadge, formatTime } from '../../src/components/ui'
+import { Card, HealthBadge, LocaleSelect } from '../../src/components/ui'
+import { formatTime } from '../../src/i18n'
 import { now } from './fixtures'
 
-describe('formatTime', () => {
-  it('값이 없으면 —', () => {
-    expect(formatTime(undefined)).toBe('—')
-    expect(formatTime(now)).toBe(new Date(now).toLocaleString())
-  })
-})
-
 describe('HealthBadge', () => {
-  it('상태 이름을 한글로 보여 주고, 툴팁에 메시지나 검사 시각을 넣는다', () => {
+  it('shows the status name and puts the message or check time in the tooltip', () => {
     render(
       <>
         <HealthBadge health={{ status: 'unhealthy', message: 'connection refused' }} />
@@ -19,23 +13,33 @@ describe('HealthBadge', () => {
         <HealthBadge health={{ status: 'unknown' }} />
       </>,
     )
-    expect(screen.getByText('비정상')).toHaveAttribute('title', 'connection refused')
-    expect(screen.getByText('정상')).toHaveAttribute('title', formatTime(now))
-    expect(screen.getByText('미확인')).toHaveAttribute('title', '—')
+    // Outside I18nProvider the UI is English.
+    expect(screen.getByText('Unhealthy')).toHaveAttribute('title', 'connection refused')
+    expect(screen.getByText('Healthy')).toHaveAttribute('title', formatTime(now, 'en'))
+    expect(screen.getByText('Unknown')).toHaveAttribute('title', '—')
   })
 
-  it('모르는 상태는 그대로 보여 준다', () => {
-    // @ts-expect-error 서버가 새 상태를 추가한 경우
+  it('shows unknown statuses as they are', () => {
+    // @ts-expect-error a status added by a newer server
     render(<HealthBadge health={{ status: 'degraded' }} />)
     expect(screen.getByText('degraded')).toHaveClass('badge-degraded')
   })
 })
 
 describe('Card', () => {
-  it('제목이나 동작이 없으면 머리글을 그리지 않는다', () => {
-    const { container } = render(<Card>본문</Card>)
+  it('omits the header without a title or actions', () => {
+    const { container } = render(<Card>body</Card>)
     expect(container.querySelector('.card-header')).toBeNull()
-    render(<Card actions={<button>동작</button>}>x</Card>)
-    expect(screen.getByRole('button', { name: '동작' })).toBeInTheDocument()
+    render(<Card actions={<button>action</button>}>x</Card>)
+    expect(screen.getByRole('button', { name: 'action' })).toBeInTheDocument()
+  })
+})
+
+describe('LocaleSelect', () => {
+  it('cannot change the language outside I18nProvider', () => {
+    render(<LocaleSelect />)
+    const select = screen.getByRole('combobox', { name: 'Language' })
+    fireEvent.change(select, { target: { value: 'ko' } })
+    expect(select).toHaveValue('en')
   })
 })

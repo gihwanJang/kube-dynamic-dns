@@ -1,12 +1,15 @@
-// REST API(/api/v1) 클라이언트.
-// 웹 UI는 세션 쿠키로 인증하며, GET이 아닌 요청에는 로그인 때 받은 CSRF 토큰을 헤더로 보낸다.
+// Client for the REST API (/api/v1).
+// The web UI authenticates with the session cookie and sends the CSRF token received at login on non-GET requests.
 
 export class ApiError extends Error {
   status: number
+  /** Machine-readable error code from the server (e.g. "not_found"), used to show a localized message. */
+  code?: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -17,7 +20,7 @@ export function setCsrfToken(token: string | undefined) {
   csrfToken = token ?? ''
 }
 
-/** 세션이 만료되는 등 401을 받았을 때 호출할 함수를 등록한다. */
+/** setUnauthorizedHandler registers the function to call on a 401 (for example when the session expired). */
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
@@ -38,7 +41,8 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     if (res.status === 401 && path !== '/auth/login' && path !== '/auth/me') onUnauthorized()
-    throw new ApiError(res.status, (data as { error?: string }).error ?? res.statusText)
+    const { error, code } = data as { error?: string; code?: string }
+    throw new ApiError(res.status, error ?? res.statusText, code)
   }
   return data as T
 }
@@ -51,7 +55,7 @@ export const api = {
   del: (path: string) => request<void>('DELETE', path),
 }
 
-/** 쿼리 문자열을 만든다. 빈 값은 뺀다. */
+/** query builds a query string, leaving out empty values. */
 export function query(params: Record<string, string | number | undefined>): string {
   const q = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
@@ -59,8 +63,4 @@ export function query(params: Record<string, string | number | undefined>): stri
   }
   const s = q.toString()
   return s ? '?' + s : ''
-}
-
-export function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
 }

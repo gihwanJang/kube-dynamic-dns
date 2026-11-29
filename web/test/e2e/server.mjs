@@ -1,8 +1,8 @@
-// Playwright E2E용 서버. 웹 UI와 Go 바이너리를 빌드한 뒤, 빈 임시 디렉터리에서 실제 서버를 띄운다.
-// - web/.e2e/에서 실행하므로 저장소 루트의 .env 파일을 읽지 않는다. 시작할 때마다 지우므로 매번 빈 DB로 시작한다.
-//   (Playwright가 프로세스 그룹을 한꺼번에 끝내 종료 처리기가 돌지 않을 수 있어, 끝날 때가 아니라 시작할 때 지운다.)
-// - DNS 벤더를 설정하지 않으므로 외부로 나가는 요청이 없다.
-// - E2E_SKIP_BUILD=1이면 빌드를 건너뛴다 (이미 빌드한 dist와 바이너리를 쓴다).
+// Server for the Playwright E2E suite. Builds the web UI and the Go binary, then starts the real server in an empty temp directory.
+// - Runs from web/.e2e/, so the repository root's .env file is not read. The directory is wiped on every start, so each run begins with an empty DB.
+//   (It is wiped on start rather than on exit because Playwright kills the whole process group and exit handlers may not run.)
+// - No DNS vendor is configured, so no requests leave the machine.
+// - E2E_SKIP_BUILD=1 skips the build (uses the existing dist and binary).
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -32,7 +32,7 @@ const child = spawn(bin, [], {
     DATA_DIR: dir,
     ADMIN_USERNAME: 'admin',
     ADMIN_PASSWORD: 'e2e-admin-password',
-    // 주기 헬스체크·동기화를 멈춰 테스트가 직접 실행한 결과만 보이게 한다
+    // Disable periodic health checks and sync so only results triggered by the tests show up
     HEALTH_CHECK_INTERVAL: '0s',
   },
 })

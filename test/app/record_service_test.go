@@ -44,7 +44,7 @@ func TestRecordServiceLifecycle(t *testing.T) {
 	}
 
 	before := rec.UpdatedAt
-	time.Sleep(time.Second) // RFC3339(초 단위) 저장이므로 1초 이상 차이를 둔다
+	time.Sleep(time.Second) // timestamps are stored as RFC3339 (second precision), so wait at least one second
 	rec.TTL = 60
 	testutil.NoErr(t, svc.Update(ctx, rec))
 	if !rec.UpdatedAt.After(before) {
@@ -65,7 +65,7 @@ func TestRecordServiceLifecycle(t *testing.T) {
 func TestRecordServiceRejectsInvalid(t *testing.T) {
 	svc := newService(t)
 	invalid := validRecord()
-	invalid.Type = domain.RecordTypeAAAA // IPv4 타겟을 가진 AAAA → 검증 실패
+	invalid.Type = domain.RecordTypeAAAA // AAAA with an IPv4 target → validation fails
 
 	testutil.MustErr(t, svc.Create(ctx, invalid))
 	if list, _ := svc.List(ctx); len(list) != 0 {

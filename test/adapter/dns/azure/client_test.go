@@ -57,7 +57,7 @@ func TestRecordTypesRoundTrip(t *testing.T) {
 		testutil.NoErr(t, err)
 	}
 
-	// 존 자신은 "@", 나머지는 상대 이름으로 저장된다.
+	// The zone apex is stored as "@" and everything else as a relative name.
 	if s, ok := f.Find("@", "A"); !ok || s.TTL != 300 {
 		t.Fatalf("apex A = %+v", s)
 	}
@@ -122,7 +122,7 @@ func TestWorkloadIdentity(t *testing.T) {
 		t.Errorf("token requests = %d, want 1 (token reused)", f.TokenRequests)
 	}
 
-	// 토큰 파일을 읽을 수 없으면 실패한다.
+	// Fails when the token file cannot be read.
 	cfg.FederatedTokenFile = filepath.Join(t.TempDir(), "missing")
 	p, err = azure.New(ctx, cfg)
 	testutil.NoErr(t, err)
@@ -131,7 +131,7 @@ func TestWorkloadIdentity(t *testing.T) {
 		t.Errorf("missing token file error = %v", err)
 	}
 
-	// 자격 증명이 둘 다 없으면 생성 실패.
+	// Creation fails when neither credential is set.
 	cfg.FederatedTokenFile = ""
 	if _, err := azure.New(ctx, cfg); err == nil {
 		t.Error("expected error without credentials")
@@ -178,7 +178,7 @@ func TestAPIErrors(t *testing.T) {
 		t.Errorf("list error = %v", err)
 	}
 
-	// 잘못된 클라이언트 비밀 → 토큰 발급 실패
+	// invalid client secret → token issuance fails
 	cfg := config(f)
 	cfg.ClientSecret = "wrong"
 	p, err = azure.New(ctx, cfg)
@@ -193,10 +193,10 @@ func TestTransportErrors(t *testing.T) {
 	f := testutil.NewFakeAzureDNS(t)
 	cfg := config(f)
 
-	// 200이지만 JSON이 아닌 응답 (토큰은 가짜 서버에서 받는다)
+	// 200 but a non-JSON response (the token comes from the fake server)
 	garbage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>") }))
 	t.Cleanup(garbage.Close)
-	f.URL = garbage.URL // scope 검사를 garbage 주소 기준으로 맞춘다
+	f.URL = garbage.URL // align the scope check with the garbage address
 	cfg.BaseURL = garbage.URL
 	p, err := azure.New(ctx, cfg)
 	testutil.NoErr(t, err)

@@ -32,7 +32,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenDataDirError(t *testing.T) {
-	// 상위 경로가 일반 파일이면 디렉터리를 만들 수 없다.
+	// Cannot create the directory when a parent path is a regular file.
 	file := filepath.Join(t.TempDir(), "file")
 	testutil.NoErr(t, os.WriteFile(file, nil, 0o600))
 
@@ -41,7 +41,7 @@ func TestOpenDataDirError(t *testing.T) {
 }
 
 func TestOpenConnectError(t *testing.T) {
-	// app.db 자리에 디렉터리가 있으면 DB 파일을 열 수 없다.
+	// Cannot open the DB file when a directory sits where app.db should be.
 	dir := t.TempDir()
 	testutil.NoErr(t, os.Mkdir(filepath.Join(dir, "app.db"), 0o750))
 
@@ -50,7 +50,7 @@ func TestOpenConnectError(t *testing.T) {
 }
 
 func TestOpenMigrationError(t *testing.T) {
-	// goose 버전 테이블이 호환되지 않는 스키마면 마이그레이션이 실패한다.
+	// Migration fails when the goose version table has an incompatible schema.
 	dir := t.TempDir()
 	raw, err := sql.Open("sqlite", filepath.Join(dir, "app.db"))
 	testutil.NoErr(t, err)

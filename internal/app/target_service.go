@@ -10,20 +10,20 @@ import (
 	"github.com/google/uuid"
 )
 
-// TargetService는 Target(IP) 관리 유스케이스를 제공한다.
+// TargetService provides the Target (IP) management use cases.
 type TargetService struct {
 	targets port.TargetRepository
 	history port.HistoryRepository
 }
 
-// NewTargetService는 TargetService를 생성한다.
+// NewTargetService creates a TargetService.
 func NewTargetService(targets port.TargetRepository, history port.HistoryRepository) *TargetService {
 	return &TargetService{targets: targets, history: history}
 }
 
-// Create는 타겟을 검증한 뒤 IP 기준으로 저장한다.
-// 같은 IP가 이미 있으면 기존 타겟이 유지되고, target에는 저장된 값(기존 ID·헬스체크 설정)이 채워진다.
-// 기존 타겟의 헬스체크 설정을 바꾸려면 SetHealthCheck를 사용한다.
+// Create validates the target and then saves it keyed by IP.
+// If the IP already exists, the existing target is kept and target is filled with the stored values (existing ID and health check settings).
+// To change an existing target's health check settings, use SetHealthCheck.
 func (s *TargetService) Create(ctx context.Context, target *domain.Target) error {
 	if err := target.Validate(); err != nil {
 		return invalid(err)
@@ -32,19 +32,19 @@ func (s *TargetService) Create(ctx context.Context, target *domain.Target) error
 	if err := s.targets.Create(ctx, target); err != nil {
 		return err
 	}
-	if target.ID == requestedID { // 새로 만들어진 경우만 (기존 IP 재사용은 변경 없음)
+	if target.ID == requestedID { // Only when newly created (reusing an existing IP is not a change)
 		recordEvents(ctx, s.history, domain.NewEvent(domain.EventTargetCreated, target.ID.String(), target.IP,
 			string(target.SourceKind)+" "+target.SourceID))
 	}
 	return nil
 }
 
-// Get은 ID로 타겟을 조회한다.
+// Get returns a target by ID.
 func (s *TargetService) Get(ctx context.Context, id uuid.UUID) (*domain.Target, error) {
 	return s.targets.GetByID(ctx, id)
 }
 
-// GetByIP는 IP로 타겟을 조회한다. IP는 정규화한 뒤 조회한다 (예: "2001:DB8::1").
+// GetByIP returns a target by IP. The IP is normalized before the lookup (e.g. "2001:DB8::1").
 func (s *TargetService) GetByIP(ctx context.Context, ip string) (*domain.Target, error) {
 	if addr, err := netip.ParseAddr(ip); err == nil {
 		ip = addr.String()
@@ -52,14 +52,14 @@ func (s *TargetService) GetByIP(ctx context.Context, ip string) (*domain.Target,
 	return s.targets.GetByIP(ctx, ip)
 }
 
-// List는 모든 타겟을 조회한다.
+// List returns all targets.
 func (s *TargetService) List(ctx context.Context) ([]*domain.Target, error) {
 	return s.targets.List(ctx)
 }
 
-// Delete는 타겟을 삭제한다. 연결된 레코드와의 관계도 함께 삭제된다.
+// Delete deletes a target. Its links to records are deleted as well.
 func (s *TargetService) Delete(ctx context.Context, id uuid.UUID) error {
-	target, err := s.targets.GetByID(ctx, id) // 이력에 IP를 남기기 위해 먼저 조회
+	target, err := s.targets.GetByID(ctx, id) // Load first so the IP can be recorded in history
 	if err != nil {
 		return err
 	}
@@ -70,8 +70,8 @@ func (s *TargetService) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// SetHealthCheck는 타겟의 헬스체크 명세를 지정한다. nil이면 검사를 끈다.
-// 명세가 바뀌면 상태는 unknown으로 초기화되고 다음 검사에서 갱신된다.
+// SetHealthCheck sets the target's health check spec. nil disables checks.
+// When the spec changes, the status is reset to unknown and updated by the next check.
 func (s *TargetService) SetHealthCheck(ctx context.Context, id uuid.UUID, spec *domain.HealthCheck) error {
 	if spec != nil {
 		if err := spec.Validate(); err != nil {

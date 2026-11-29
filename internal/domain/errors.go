@@ -2,6 +2,6 @@ package domain
 
 import "errors"
 
-// ErrInvalid는 입력이 도메인 규칙을 어겼을 때 반환되는 오류의 공통 원인이다.
-// 유스케이스는 검증 오류를 이 오류로 감싸며, 호출자는 errors.Is(err, domain.ErrInvalid)로 판별한다.
+// ErrInvalid is the common cause of errors returned when input violates domain rules.
+// Use cases wrap validation errors with it, and callers check with errors.Is(err, domain.ErrInvalid).
 var ErrInvalid = errors.New("invalid input")

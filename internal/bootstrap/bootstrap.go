@@ -1,5 +1,5 @@
-// Package bootstrap은 설정 로드부터 HTTP 서버 종료까지 애플리케이션 수명 주기를 담당한다.
-// 어댑터와 유스케이스를 연결하는 유일한 곳(Composition Root)이다.
+// Package bootstrap manages the application lifecycle, from loading configuration to shutting down the HTTP server.
+// It is the only place that wires adapters and use cases together (the composition root).
 package bootstrap
 
 import (
@@ -28,8 +28,8 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
-// Run은 서버를 시작하고 ctx가 취소될 때까지 실행한다.
-// ctx가 취소되면 진행 중인 요청을 마무리한 뒤(graceful shutdown) nil을 반환한다.
+// Run starts the server and runs until ctx is canceled.
+// When ctx is canceled, it finishes in-flight requests (graceful shutdown) and returns nil.
 func Run(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -42,7 +42,7 @@ func Run(ctx context.Context) error {
 		return fmt.Errorf("set trusted proxies: %w", err)
 	}
 
-	// SQLite 데이터베이스 초기화 및 goose 마이그레이션 실행
+	// Initialize the SQLite database and run goose migrations
 	db, err := sqlite.Open(ctx, cfg.DataDir)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
@@ -75,7 +75,7 @@ func Run(ctx context.Context) error {
 		log.Printf("dns provider: %s dry-run=%t", desc, cfg.SyncDryRun)
 	}
 
-	// 사용자가 없으면 ADMIN_PASSWORD로 첫 admin을 만든다.
+	// If there are no users, create the first admin with ADMIN_PASSWORD.
 	created, err := services.Users.EnsureAdmin(ctx, cfg.AdminUsername, cfg.AdminPassword)
 	if err != nil {
 		return err
@@ -88,10 +88,11 @@ func Run(ctx context.Context) error {
 		CookieSecure:   cfg.CookieSecure,
 		Web:            web.Dist(),
 		DisableMetrics: !cfg.MetricsEnabled,
+		DefaultLocale:  domain.Locale(cfg.DefaultLocale),
 	}).Register(engine)
 
-	// 주기 작업(헬스체크 → DNS 동기화 → 이력 정리). Run이 어떤 경로로 끝나든 루프를 멈추고
-	// 끝날 때까지 기다린 뒤 DB를 닫는다. (defer는 역순 실행: cancelLoop → wg.Wait → db.Close)
+	// Reconcile loop (health check → DNS sync → history pruning). However Run exits, stop the loop
+	// and wait for it to finish before closing the DB. (defers run in reverse: cancelLoop → wg.Wait → db.Close)
 	loopCtx, cancelLoop := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -121,12 +122,12 @@ func Run(ctx context.Context) error {
 	log.Printf("shutting down server")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	// Shutdown 후 ListenAndServe는 http.ErrServerClosed를 버퍼 채널에 넣고 종료한다.
+	// After Shutdown, ListenAndServe puts http.ErrServerClosed into the buffered channel and exits.
 	return srv.Shutdown(shutdownCtx)
 }
 
-// newDNSProvider는 설정한 DNS 벤더 어댑터와 로그용 설명을 만든다. 벤더를 쓰지 않으면 nil이다.
-// 기동 시 벤더 API를 호출하지는 않는다 (자격 증명 설정만 읽는다).
+// newDNSProvider builds the configured DNS provider adapter and a description for logging. It returns nil if no provider is used.
+// It does not call the provider API at startup (it only reads the credential settings).
 func newDNSProvider(ctx context.Context, cfg *config.Config) (port.DNSProvider, string, error) {
 	var (
 		provider port.DNSProvider
@@ -152,7 +153,7 @@ func newDNSProvider(ctx context.Context, cfg *config.Config) (port.DNSProvider, 
 			Project: cfg.GoogleProject, ManagedZone: cfg.GoogleManagedZone, BaseURL: cfg.GoogleBaseURL,
 		})
 		desc = "google managed-zone=" + cfg.GoogleManagedZone
-	default: // azure (config가 값을 검증한다)
+	default: // azure (config validates the value)
 		provider, err = azure.New(ctx, azure.Config{
 			TenantID:           cfg.AzureTenantID,
 			ClientID:           cfg.AzureClientID,

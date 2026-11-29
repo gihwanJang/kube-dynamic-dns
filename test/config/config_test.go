@@ -26,7 +26,7 @@ func TestLoadDefaults(t *testing.T) {
 func TestLoadPriority(t *testing.T) {
 	testutil.IsolateEnv(t)
 	t.Setenv("APP_ENV", "staging")
-	t.Setenv("PORT", "9000") // 셸 환경 변수가 최우선
+	t.Setenv("PORT", "9000") // the shell environment variable takes precedence
 	t.Setenv("HEALTH_CHECK_INTERVAL", "0")
 	t.Setenv("METRICS_ENABLED", "false")
 
@@ -62,7 +62,7 @@ func TestLoadErrors(t *testing.T) {
 	}{
 		{"invalid APP_ENV", func(t *testing.T) { t.Setenv("APP_ENV", "../etc") }},
 		{"unreadable env file", func(t *testing.T) {
-			// .env.dev가 디렉터리면 읽기 오류(파일 없음과 구분)가 난다.
+			// If .env.dev is a directory, reading it fails (distinct from a missing file).
 			testutil.NoErr(t, os.Mkdir(".env.dev", 0o750))
 		}},
 		{"unparsable PORT", func(t *testing.T) { t.Setenv("PORT", "abc") }},
@@ -79,6 +79,7 @@ func TestLoadErrors(t *testing.T) {
 		{"unparsable SESSION_TTL", func(t *testing.T) { t.Setenv("SESSION_TTL", "long") }},
 		{"zero SESSION_TTL", func(t *testing.T) { t.Setenv("SESSION_TTL", "0s") }},
 		{"unparsable COOKIE_SECURE", func(t *testing.T) { t.Setenv("COOKIE_SECURE", "sure") }},
+		{"unsupported DEFAULT_LOCALE", func(t *testing.T) { t.Setenv("DEFAULT_LOCALE", "fr") }},
 		{"unknown DNS_PROVIDER", func(t *testing.T) { t.Setenv("DNS_PROVIDER", "bind") }},
 		{"cloudflare without token", func(t *testing.T) { t.Setenv("DNS_PROVIDER", "cloudflare") }},
 		{"route53 without hosted zone", func(t *testing.T) { t.Setenv("DNS_PROVIDER", "route53") }},
@@ -124,8 +125,12 @@ func TestLoadAuth(t *testing.T) {
 	t.Setenv("ADMIN_USERNAME", "root")
 	t.Setenv("ADMIN_PASSWORD", "change-me-now")
 	t.Setenv("SESSION_TTL", "1h")
+	t.Setenv("DEFAULT_LOCALE", "ko")
 	cfg, err := config.Load()
 	testutil.NoErr(t, err)
+	if cfg.DefaultLocale != "ko" {
+		t.Errorf("DefaultLocale = %q, want ko", cfg.DefaultLocale)
+	}
 	if !cfg.CookieSecure || cfg.AdminUsername != "root" || cfg.AdminPassword != "change-me-now" || cfg.SessionTTL != time.Hour {
 		t.Fatalf("unexpected auth config: %+v", cfg)
 	}

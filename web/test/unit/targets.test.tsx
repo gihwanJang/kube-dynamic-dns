@@ -5,8 +5,8 @@ import { record, target } from './fixtures'
 import { renderApp } from './render'
 import { fail, reply } from './server'
 
-describe('타겟 목록', () => {
-  it('상태와 헬스체크 방식을 보여 준다', async () => {
+describe('Targets list', () => {
+  it('shows status and health check method', async () => {
     const { user, server } = renderApp('/targets', 'viewer', {
       'GET /targets': {
         items: [
@@ -31,7 +31,7 @@ describe('타겟 목록', () => {
     await vi.waitFor(() => expect(server.requests('GET /targets')).toHaveLength(2))
   })
 
-  it('비어 있거나 불러오지 못하면 알려 준다', async () => {
+  it('reports an empty list or a load failure', async () => {
     const { unmount } = renderApp('/targets', 'viewer', { 'GET /targets': { items: [] } })
     expect(await screen.findByText('타겟이 없습니다.')).toBeInTheDocument()
     unmount()
@@ -39,7 +39,7 @@ describe('타겟 목록', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('internal error')
   })
 
-  it('editor는 타겟을 만들고 상세 화면으로 이동한다', async () => {
+  it('lets an editor create a target and opens its detail page', async () => {
     const { user, server } = renderApp('/targets', 'editor', {
       'GET /targets': { items: [] },
       'POST /targets': fail(400, 'invalid ip'),
@@ -61,7 +61,7 @@ describe('타겟 목록', () => {
     expect(server.requests('POST /targets')[1].body).toEqual({ ip: '198.51.100.9', source_kind: 'load_balancer', source_id: 'lb-1' })
   })
 
-  it('새 타겟 양식을 닫을 수 있다', async () => {
+  it('can close the new target form', async () => {
     const { user } = renderApp('/targets', 'editor', { 'GET /targets': { items: [] } })
     await user.click(await screen.findByRole('button', { name: '새 타겟' }))
     await user.click(screen.getByRole('button', { name: '닫기' }))
@@ -70,7 +70,7 @@ describe('타겟 목록', () => {
 })
 
 
-/** PUT으로 저장한 헬스체크를 GET이 돌려주는 타겟 라우트 */
+/** Target routes where GET returns the health check saved with PUT. */
 function statefulTarget() {
   let current = target()
   return {
@@ -80,13 +80,13 @@ function statefulTarget() {
   }
 }
 
-describe('타겟 상세', () => {
+describe('Target detail', () => {
   const routes = (t = target(), records: unknown = { items: [] }) => ({
     [`GET /targets/${t.id}`]: t,
     [`GET /targets/${t.id}/records`]: records,
   })
 
-  it('viewer는 상태와 연결된 레코드를 읽기만 한다', async () => {
+  it('shows a viewer the status and linked records read-only', async () => {
     renderApp('/targets/t1', 'viewer', routes(
       target({ serving: false, source_id: 'node-1', health: { status: 'unhealthy', message: 'refused' }, health_check: { kind: 'tcp', port: 443 } }),
       { items: [record()] },
@@ -102,20 +102,20 @@ describe('타겟 상세', () => {
     }
   })
 
-  it('불러오지 못하면 오류를 보여 준다', async () => {
+  it('shows an error when loading fails', async () => {
     renderApp('/targets/x', 'viewer', { 'GET /targets/x': fail(404, 'target not found'), 'GET /targets/x/records': fail(404, 'target not found') })
     expect(await screen.findByRole('alert')).toHaveTextContent('target not found')
     expect(screen.getByRole('heading', { name: '타겟' })).toBeInTheDocument()
   })
 
-  it('연결된 레코드를 불러오지 못하면 그 카드에 오류를 보여 준다', async () => {
+  it('shows an error in the records card when linked records fail to load', async () => {
     renderApp('/targets/t1', 'viewer', routes(target(), fail(500, 'records failed')))
     expect(await screen.findByRole('alert')).toHaveTextContent('records failed')
     expect(screen.getByText('예')).toBeInTheDocument()
     expect(screen.getByText('헬스체크가 없으면 항상 DNS에 포함됩니다.')).toBeInTheDocument()
   })
 
-  it('확인을 받은 뒤에만 삭제하고 목록으로 돌아간다', async () => {
+  it('deletes only after confirmation and returns to the list', async () => {
     vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
     const { user, server } = renderApp('/targets/t1', 'editor', {
       ...routes(),
@@ -131,7 +131,7 @@ describe('타겟 상세', () => {
     expect(await screen.findByText('타겟이 없습니다.')).toBeInTheDocument()
   })
 
-  it('HTTP 헬스체크를 설정하면 방식에 맞는 필드만 보낸다', async () => {
+  it('sends only the fields that apply to an HTTP health check', async () => {
     const ok = statefulTarget()
     const { user, server } = renderApp('/targets/t1', 'editor', {
       ...ok,
@@ -165,9 +165,9 @@ describe('타겟 상세', () => {
       insecure_skip_verify: true,
     })
 
-    // 저장 뒤 다시 불러오기가 끝나면 '지금 검사'가 생긴다
+    // Once the reload after saving finishes, 'Check now' appears
     await screen.findByRole('button', { name: '지금 검사' })
-    // 기대 응답 코드를 지우면 보내지 않는다. http로 바꾸면 TLS 필드가 빠진다.
+    // A cleared expected status is not sent. Switching to http drops the TLS fields.
     await user.clear(screen.getByLabelText(/^기대 응답 코드/))
     await user.selectOptions(screen.getByLabelText('방식'), 'http')
     expect(screen.queryByLabelText('인증서 검증 생략')).not.toBeInTheDocument()
@@ -182,7 +182,7 @@ describe('타겟 상세', () => {
     })
   })
 
-  it('빈 필드는 보내지 않는다', async () => {
+  it('does not send empty fields', async () => {
     const { user, server } = renderApp('/targets/t1', 'editor', statefulTarget())
     await user.selectOptions(await screen.findByLabelText('방식'), 'https')
     await user.click(screen.getByRole('button', { name: '저장' }))
@@ -190,7 +190,7 @@ describe('타겟 상세', () => {
     expect(server.requests('PUT /targets/t1/health-check')[0].body).toEqual({ kind: 'https', port: 443 })
   })
 
-  it('gRPC 헬스체크는 서비스와 TLS 설정을 보낸다', async () => {
+  it('sends service and TLS settings for a gRPC health check', async () => {
     const { user, server } = renderApp('/targets/t1', 'editor', statefulTarget())
     await user.selectOptions(await screen.findByLabelText('방식'), 'grpc')
     await user.type(screen.getByLabelText(/^서비스/), 'grpc.health.v1.Health')
@@ -208,7 +208,7 @@ describe('타겟 상세', () => {
     })
 
     await screen.findByRole('button', { name: '지금 검사' })
-    // TLS를 끄면 인증서 옵션도 보내지 않는다
+    // Turning TLS off also drops the certificate option
     await user.click(screen.getByLabelText('TLS 사용'))
     await user.clear(screen.getByLabelText(/^서비스/))
     await user.click(screen.getByRole('button', { name: '저장' }))
@@ -216,7 +216,7 @@ describe('타겟 상세', () => {
     expect(server.requests('PUT /targets/t1/health-check')[1].body).toEqual({ kind: 'grpc', port: 443 })
   })
 
-  it('헬스체크를 바로 실행하고 결과를 보여 주며, 해제할 수 있다', async () => {
+  it('runs a health check on demand, shows the result, and can remove it', async () => {
     const t = target({ health_check: { kind: 'tcp', port: 443 } })
     const { user, server } = renderApp('/targets/t1', 'editor', {
       ...routes(t),
@@ -236,5 +236,21 @@ describe('타겟 상세', () => {
     await user.click(screen.getByRole('button', { name: '헬스체크 해제' }))
     expect(await screen.findByText('헬스체크가 없으면 항상 DNS에 포함됩니다.')).toBeInTheDocument()
     expect(server.requests('DELETE /targets/t1/health-check')).toHaveLength(1)
+  })
+})
+
+describe('Targets in English', () => {
+  const en = { 'GET /config': { default_locale: 'en', locales: ['en', 'ko'] } }
+
+  it('renders the list and detail pages with English messages', async () => {
+    const { unmount } = renderApp('/targets', 'editor', { ...en, 'GET /targets': { items: [] } })
+    expect(await screen.findByText('No targets yet.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New target' })).toBeInTheDocument()
+    unmount()
+
+    renderApp('/targets/t1', 'viewer', { ...en, 'GET /targets/t1': target(), 'GET /targets/t1/records': { items: [] } })
+    expect(await screen.findByText('Without a health check, the target is always included in DNS.')).toBeInTheDocument()
+    expect(screen.getByText('No records use this target.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Port')).toBeDisabled()
   })
 })

@@ -13,51 +13,74 @@ import (
 	"github.com/google/uuid"
 )
 
-// errorBody는 오류 응답 형식이다.
+// errorBody is the error response format. Error is an English detail message for humans and logs;
+// Code is a stable machine-readable identifier that clients (such as the web UI) use to show a localized message.
 type errorBody struct {
 	Error string `json:"error"`
+	Code  string `json:"code"`
 }
 
-// statusOf는 오류를 HTTP 상태로 바꾼다. 알 수 없는 오류는 fallback을 쓴다.
-func statusOf(err error, fallback int) int {
+// Error codes. Keep in sync with the Error schema in api/openapi.yaml and the web UI message tables.
+const (
+	codeInvalidArgument       = "invalid_argument"
+	codeUnauthenticated       = "unauthenticated"
+	codeForbidden             = "forbidden"
+	codeNotFound              = "not_found"
+	codeConflict              = "conflict"
+	codeNoHealthCheck         = "no_health_check"
+	codeTooManyAttempts       = "too_many_attempts"
+	codeUnsupportedMediaType  = "unsupported_media_type"
+	codeProviderNotConfigured = "provider_not_configured"
+	codeUpstream              = "upstream"
+	codeInternal              = "internal"
+)
+
+// classify maps an error to an HTTP status and error code. Unknown errors use the fallback.
+func classify(err error, fallbackStatus int, fallbackCode string) (int, string) {
 	switch {
 	case errors.Is(err, domain.ErrInvalid):
-		return http.StatusBadRequest
+		return http.StatusBadRequest, codeInvalidArgument
 	case errors.Is(err, port.ErrNotFound):
-		return http.StatusNotFound
+		return http.StatusNotFound, codeNotFound
 	case errors.Is(err, app.ErrNoHealthCheck):
-		return http.StatusConflict
+		return http.StatusConflict, codeNoHealthCheck
 	case errors.Is(err, port.ErrConflict):
-		return http.StatusConflict
+		return http.StatusConflict, codeConflict
 	case errors.Is(err, app.ErrUnauthenticated):
-		return http.StatusUnauthorized
+		return http.StatusUnauthorized, codeUnauthenticated
 	case errors.Is(err, app.ErrTooManyAttempts):
-		return http.StatusTooManyRequests
+		return http.StatusTooManyRequests, codeTooManyAttempts
 	}
-	return fallback
+	return fallbackStatus, fallbackCode
 }
 
-// fail은 내부 작업 오류를 응답한다. 500은 내부 정보(SQL 등)를 숨기고 로그로만 남긴다.
+// respond writes an error response.
+func respond(c *gin.Context, status int, code, msg string) {
+	c.AbortWithStatusJSON(status, errorBody{Error: msg, Code: code})
+}
+
+// fail responds with an internal operation error. A 500 hides internal details (SQL etc.) and only logs them.
 func fail(c *gin.Context, err error) {
-	status := statusOf(err, http.StatusInternalServerError)
+	status, code := classify(err, http.StatusInternalServerError, codeInternal)
 	msg := err.Error()
 	if status == http.StatusInternalServerError {
 		log.Printf("api %s %s: %v", c.Request.Method, c.FullPath(), err)
 		msg = "internal server error"
 	}
-	c.JSON(status, errorBody{Error: msg})
+	respond(c, status, code, msg)
 }
 
-// failUpstream은 DNS 벤더 호출 오류를 응답한다. 알 수 없는 오류는 502이며 벤더 메시지를 그대로 전달한다.
+// failUpstream responds with a DNS provider call error. Unknown errors are 502 and pass the provider message through.
 func failUpstream(c *gin.Context, err error) {
-	c.JSON(statusOf(err, http.StatusBadGateway), errorBody{Error: err.Error()})
+	status, code := classify(err, http.StatusBadGateway, codeUpstream)
+	respond(c, status, code, err.Error())
 }
 
 func badRequest(c *gin.Context, msg string) {
-	c.JSON(http.StatusBadRequest, errorBody{Error: msg})
+	respond(c, http.StatusBadRequest, codeInvalidArgument, msg)
 }
 
-// uuidParam은 경로 파라미터를 UUID로 읽는다. 실패하면 400을 응답하고 false를 반환한다.
+// uuidParam reads a path parameter as a UUID. On failure it responds with 400 and returns false.
 func uuidParam(c *gin.Context, name string) (uuid.UUID, bool) {
 	id, err := uuid.Parse(c.Param(name))
 	if err != nil {
@@ -67,7 +90,7 @@ func uuidParam(c *gin.Context, name string) (uuid.UUID, bool) {
 	return id, true
 }
 
-// bindJSON은 본문을 읽는다. 실패하면 400을 응답하고 false를 반환한다.
+// bindJSON reads the request body. On failure it responds with 400 and returns false.
 func bindJSON(c *gin.Context, v any) bool {
 	if err := c.ShouldBindJSON(v); err != nil {
 		badRequest(c, "invalid request body: "+err.Error())
@@ -76,7 +99,7 @@ func bindJSON(c *gin.Context, v any) bool {
 	return true
 }
 
-// items는 목록 응답 형식이다. nil 목록도 []로 응답한다.
+// items is the list response format. A nil list is returned as [].
 func items[T any](list []T) gin.H {
 	if list == nil {
 		list = []T{}

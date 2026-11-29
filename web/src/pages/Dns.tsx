@@ -1,14 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api'
 import { useAuth } from '../auth'
-import { Card, Empty, ErrorBox, Field, Loading, PageHeader, formatTime } from '../components/ui'
+import { Card, Empty, ErrorBox, Field, Loading, PageHeader } from '../components/ui'
 import { useAction, useResource } from '../hooks'
+import { useI18n } from '../i18n'
 import { recordTypes, type List, type ProviderRecord, type RecordType, type SyncResult, type SyncStatus } from '../types'
 
+// The marker sync looks for in a record comment. It is a fixed value, never translated.
 const managedMarker = 'managed-by: kube-dynamic-dns'
 
 export function DnsPage() {
   const { can } = useAuth()
+  const { t } = useI18n()
   const [notConfigured, setNotConfigured] = useState(false)
   const records = useResource(
     () =>
@@ -29,10 +32,12 @@ export function DnsPage() {
   if (notConfigured) {
     return (
       <>
-        <PageHeader title="DNS 벤더" />
+        <PageHeader title={t('dns.title')} />
         <Card>
           <Empty>
-            DNS 벤더가 설정되지 않았습니다. 서버에 <code>DNS_PROVIDER</code>(cloudflare, route53, google, azure)와 벤더별 설정을 지정하세요.
+            {t('dns.notConfigured.before')}
+            <code>DNS_PROVIDER</code>
+            {t('dns.notConfigured.after')}
           </Empty>
         </Card>
       </>
@@ -40,7 +45,7 @@ export function DnsPage() {
   }
 
   const remove = (r: ProviderRecord) => {
-    if (!confirm(`벤더 레코드 ${r.name} (${r.type} ${r.content})를 삭제할까요?`)) return
+    if (!confirm(t('dns.deleteConfirm', { name: r.name, type: r.type, content: r.content }))) return
     void del.run(async () => {
       await api.del(`/dns/records/${r.id}`)
       reload()
@@ -50,21 +55,23 @@ export function DnsPage() {
   return (
     <>
       <PageHeader
-        title="DNS 벤더"
+        title={t('dns.title')}
         actions={
           <>
             <button className="btn" onClick={reload}>
-              새로고침
+              {t('common.refresh')}
             </button>
             {can('editor') && (
               <button className="btn btn-primary" onClick={() => setEditing(editing ? null : 'new')}>
-                {editing ? '닫기' : '새 벤더 레코드'}
+                {editing ? t('dns.close') : t('dns.newRecord')}
               </button>
             )}
           </>
         }
       >
-        DNS 벤더에 실제로 있는 레코드입니다. 동기화는 관리 표시(<code>{managedMarker}</code>)가 있는 레코드만 지웁니다.
+        {t('dns.intro.before')}
+        <code>{managedMarker}</code>
+        {t('dns.intro.after')}
       </PageHeader>
       {status.data && <SyncStatusCard status={status.data} />}
       {can('editor') && <SyncCard onApplied={reload} />}
@@ -80,18 +87,18 @@ export function DnsPage() {
       <ErrorBox error={records.error || status.error || del.error} />
       <Loading loading={records.loading && !records.data} />
       {records.data && (
-        <Card title="벤더 레코드">
+        <Card title={t('dns.recordsTitle')}>
           {records.data.items.length === 0 ? (
-            <Empty>레코드가 없습니다.</Empty>
+            <Empty>{t('dns.empty')}</Empty>
           ) : (
             <table>
               <thead>
                 <tr>
-                  <th>이름</th>
-                  <th>타입</th>
-                  <th>내용</th>
-                  <th>TTL</th>
-                  <th>관리</th>
+                  <th>{t('dns.col.name')}</th>
+                  <th>{t('dns.col.type')}</th>
+                  <th>{t('dns.col.content')}</th>
+                  <th>{t('dns.col.ttl')}</th>
+                  <th>{t('dns.col.managed')}</th>
                   {can('editor') && <th />}
                 </tr>
               </thead>
@@ -105,21 +112,21 @@ export function DnsPage() {
                     <td>
                       <code>{r.content}</code>
                     </td>
-                    <td>{r.ttl === 1 ? 'auto' : r.ttl}</td>
+                    <td>{r.ttl === 1 ? t('dns.ttlAuto') : r.ttl}</td>
                     <td>
                       {r.comment?.includes(managedMarker) ? (
-                        <span className="badge badge-healthy">동기화</span>
+                        <span className="badge badge-healthy">{t('dns.managed')}</span>
                       ) : (
-                        <span className="badge badge-unknown">수동</span>
+                        <span className="badge badge-unknown">{t('dns.manual')}</span>
                       )}
                     </td>
                     {can('editor') && (
                       <td className="right nowrap">
                         <button className="btn btn-ghost btn-sm" onClick={() => setEditing(r)}>
-                          수정
+                          {t('common.edit')}
                         </button>
                         <button className="btn btn-ghost btn-sm text-danger" onClick={() => remove(r)} disabled={del.busy}>
-                          삭제
+                          {t('common.delete')}
                         </button>
                       </td>
                     )}
@@ -134,16 +141,17 @@ export function DnsPage() {
   )
 }
 
-/** 주기 동기화가 잘 돌고 있는지 보여 준다. 실패 중이면 마지막 오류를 그대로 보여 준다. */
+/** Shows whether periodic sync is running well. While failing, it shows the last error as is. */
 function SyncStatusCard({ status }: { status: SyncStatus }) {
+  const { t, formatTime } = useI18n()
   const last = status.last_result
-  let badge = { kind: 'healthy', label: '정상' }
-  if (status.runs === 0) badge = { kind: 'unknown', label: '아직 실행 전' }
-  else if (status.consecutive_failures > 0) badge = { kind: 'unhealthy', label: `실패 (연속 ${status.consecutive_failures}회)` }
+  let badge = { kind: 'healthy', label: t('health.healthy') }
+  if (status.runs === 0) badge = { kind: 'unknown', label: t('dns.status.notRun') }
+  else if (status.consecutive_failures > 0) badge = { kind: 'unhealthy', label: t('dns.status.failing', { count: status.consecutive_failures }) }
 
   return (
     <Card
-      title="동기화 상태"
+      title={t('dns.status.title')}
       actions={
         <span className={`badge badge-${badge.kind}`}>
           <span className="dot" />
@@ -151,27 +159,31 @@ function SyncStatusCard({ status }: { status: SyncStatus }) {
         </span>
       }
     >
-      <ErrorBox error={status.last_error && `마지막 동기화 실패: ${status.last_error}`} />
+      <ErrorBox error={status.last_error && t('dns.status.lastError', { error: status.last_error })} />
       {status.dry_run && (
         <p className="muted small">
-          <code>SYNC_DRY_RUN</code>이 켜져 있어 변경을 계산만 하고 적용하지 않습니다.
+          <code>SYNC_DRY_RUN</code>
+          {t('dns.status.dryRun')}
         </p>
       )}
       <dl className="details">
-        <dt>마지막 실행</dt>
+        <dt>{t('dns.status.lastRun')}</dt>
         <dd>{formatTime(status.last_run_at)}</dd>
-        <dt>마지막 성공</dt>
+        <dt>{t('dns.status.lastSuccess')}</dt>
         <dd>{formatTime(status.last_success_at)}</dd>
-        <dt>실행 횟수</dt>
+        <dt>{t('dns.status.runs')}</dt>
         <dd>
-          {status.runs}회 (실패 {status.failures}회) <span className="muted small">서버 시작 이후</span>
+          {t('dns.status.runsValue', { runs: status.runs, failures: status.failures })}{' '}
+          <span className="muted small">{t('dns.status.sinceStart')}</span>
         </dd>
-        <dt>마지막 결과</dt>
+        <dt>{t('dns.status.lastResult')}</dt>
         <dd>
-          변경 {last.changes}건
-          {last.failed_changes > 0 && <span className="text-danger"> (실패 {last.failed_changes}건)</span>}
-          {last.unmanaged > 0 && ` · 건드리지 않은 수동 레코드 ${last.unmanaged}건`}
-          {last.fail_open.length > 0 && ` · 모든 타겟이 비정상이라 유지: ${last.fail_open.join(', ')}`}
+          {t('dns.changes', { count: last.changes })}
+          {last.failed_changes > 0 && (
+            <span className="text-danger"> ({t('dns.failedChanges', { count: last.failed_changes })})</span>
+          )}
+          {last.unmanaged > 0 && ` · ${t('dns.unmanaged', { count: last.unmanaged })}`}
+          {last.fail_open.length > 0 && ` · ${t('dns.failOpen', { names: last.fail_open.join(', ') })}`}
         </dd>
       </dl>
     </Card>
@@ -179,11 +191,12 @@ function SyncStatusCard({ status }: { status: SyncStatus }) {
 }
 
 function SyncCard({ onApplied }: { onApplied: () => void }) {
+  const { t } = useI18n()
   const [result, setResult] = useState<SyncResult>()
   const { busy, error, run } = useAction()
 
   const sync = (dryRun: boolean) => {
-    if (!dryRun && !confirm('지금 DNS 벤더에 변경을 적용할까요?')) return
+    if (!dryRun && !confirm(t('dns.sync.applyConfirm'))) return
     void run(async () => {
       try {
         setResult(await api.post<SyncResult>(`/dns/sync${dryRun ? '?dry_run=true' : ''}`))
@@ -195,33 +208,34 @@ function SyncCard({ onApplied }: { onApplied: () => void }) {
 
   return (
     <Card
-      title="동기화"
+      title={t('dns.sync.title')}
       actions={
         <>
           <button className="btn" onClick={() => sync(true)} disabled={busy}>
-            미리 보기
+            {t('dns.sync.preview')}
           </button>
           <button className="btn btn-primary" onClick={() => sync(false)} disabled={busy}>
-            지금 적용
+            {t('dns.sync.apply')}
           </button>
         </>
       }
     >
-      <p className="muted small">주기 작업이 헬스체크 직후 자동으로 동기화합니다. 여기서는 바로 확인하거나 적용할 수 있습니다.</p>
+      <p className="muted small">{t('dns.sync.hint')}</p>
       <ErrorBox error={error} />
       {result && (
         <>
           <p>
-            <strong>{result.dry_run ? '계획' : '적용 결과'}</strong>: 변경 {result.changes.length}건
-            {result.fail_open.length > 0 && ` · 모든 타겟이 비정상이라 유지: ${result.fail_open.join(', ')}`}
+            <strong>{result.dry_run ? t('dns.sync.plan') : t('dns.sync.applied')}</strong>:{' '}
+            {t('dns.changes', { count: result.changes.length })}
+            {result.fail_open.length > 0 && ` · ${t('dns.failOpen', { names: result.fail_open.join(', ') })}`}
           </p>
           {result.changes.length > 0 && (
             <table>
               <thead>
                 <tr>
-                  <th>작업</th>
-                  <th>레코드</th>
-                  <th>사유</th>
+                  <th>{t('dns.sync.col.action')}</th>
+                  <th>{t('dns.sync.col.record')}</th>
+                  <th>{t('dns.sync.col.reason')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -249,6 +263,7 @@ function SyncCard({ onApplied }: { onApplied: () => void }) {
 }
 
 function ProviderRecordForm({ record, onDone }: { record?: ProviderRecord; onDone: () => void }) {
+  const { t } = useI18n()
   const [name, setName] = useState(record?.name ?? '')
   const [type, setType] = useState<RecordType>(record?.type ?? 'A')
   const [content, setContent] = useState(record?.content ?? '')
@@ -267,31 +282,31 @@ function ProviderRecordForm({ record, onDone }: { record?: ProviderRecord; onDon
   }
 
   return (
-    <Card title={record ? `벤더 레코드 수정: ${record.name}` : '새 벤더 레코드'}>
+    <Card title={record ? t('dns.form.editTitle', { name: record.name }) : t('dns.newRecord')}>
       <form className="form-grid" onSubmit={submit}>
         <ErrorBox error={error} />
-        <Field label="이름">
+        <Field label={t('dns.col.name')}>
           <input value={name} onChange={(e) => setName(e.target.value)} required />
         </Field>
-        <Field label="타입">
+        <Field label={t('dns.col.type')}>
           <select value={type} onChange={(e) => setType(e.target.value as RecordType)}>
-            {recordTypes.map((t) => (
-              <option key={t}>{t}</option>
+            {recordTypes.map((rt) => (
+              <option key={rt}>{rt}</option>
             ))}
           </select>
         </Field>
-        <Field label="내용" hint="A/AAAA는 IP, CNAME은 대상 도메인">
+        <Field label={t('dns.col.content')} hint={t('dns.form.contentHint')}>
           <input value={content} onChange={(e) => setContent(e.target.value)} required />
         </Field>
-        <Field label="TTL (초)" hint="1 = 자동">
+        <Field label={t('dns.form.ttl')} hint={t('dns.form.ttlHint')}>
           <input type="number" min={1} value={ttl} onChange={(e) => setTtl(Number(e.target.value))} required />
         </Field>
-        <Field label="메모" hint="관리 표시를 넣으면 동기화가 관리합니다">
+        <Field label={t('dns.form.comment')} hint={t('dns.form.commentHint')}>
           <input value={comment} onChange={(e) => setComment(e.target.value)} />
         </Field>
         <div className="form-actions">
           <button className="btn btn-primary" disabled={busy}>
-            {record ? '저장' : '만들기'}
+            {record ? t('common.save') : t('common.create')}
           </button>
         </div>
       </form>

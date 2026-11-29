@@ -3,26 +3,31 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../../src/App'
 import { AuthProvider } from '../../src/auth'
+import { I18nProvider } from '../../src/i18n'
 import type { Role } from '../../src/types'
 import { session, syncStatus } from './fixtures'
 import { fail, mockServer } from './server'
 
 /**
- * 실제 앱(라우터·인증 포함)을 path에서 띄운다.
- * role을 주면 그 역할로 로그인된 상태, null이면 로그아웃 상태로 시작한다.
- * 사이드바가 어느 화면에서든 동기화 현황을 확인하므로, 기본으로 정상 현황을 응답한다.
+ * renderApp renders the real app (router, auth, and i18n included) at path.
+ * With a role it starts signed in with that role; with null it starts signed out.
+ * The sidebar checks the sync status on every page, so a healthy status is served by default.
+ * The server default locale is Korean unless GET /config is overridden, so the UI renders in Korean.
  */
 export function renderApp(path: string, role: Role | null, routes: Record<string, unknown> = {}) {
   const server = mockServer({
     'GET /auth/me': role ? session(role) : fail(401, 'authentication required'),
     'GET /dns/status': syncStatus(),
+    'GET /config': { default_locale: 'ko', locales: ['en', 'ko'] },
     ...routes,
   })
   const user = userEvent.setup()
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
-        <App />
+        <I18nProvider>
+          <App />
+        </I18nProvider>
       </AuthProvider>
     </MemoryRouter>,
   )
