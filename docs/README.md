@@ -1,26 +1,34 @@
-# 문서
+# Documentation
 
-kube-dynamic-dns의 설계 문서와 기능 문서입니다. 프로젝트 소개와 시작 방법은 [루트 README](../README.md)를 참고하세요.
+Design and feature documentation for kube-dynamic-dns. For an introduction and getting started, see the [root README](../README.md).
 
-## 설계
+## Design
 
-- [아키텍처](architecture.md): 기술 스택, 헥사고날(Ports & Adapters) 구조, 기동 흐름, 디렉터리 구조
-- [도메인 모델과 유스케이스](domain.md): Record, Target, ProviderRecord, 저장소 포트, `internal/app` 유스케이스
-- [데이터베이스](database.md): SQLite 연결 설정, 스키마, 마이그레이션
+- [Architecture](architecture.md): tech stack, hexagonal (Ports & Adapters) structure, startup flow, directory layout
+- [Domain model and use cases](domain.md): Record, Target, ProviderRecord, repository ports, `internal/app` use cases
+- [Database](database.md): SQLite connection settings, schema, migrations
 
-## 기능
+## Features
 
-- [헬스체크와 주기 작업](health-check.md): HTTP/HTTPS/TCP/gRPC 검사, 실행 규칙, 새 검사 방식 추가, `Reconciler`
-- [DNS 벤더](dns-providers.md): Cloudflare, AWS Route 53, Google Cloud DNS, Azure DNS
-- [DNS 동기화](dns-sync.md): 동기화 규칙, 안전 규칙, 상태 확인과 Prometheus 메트릭
-- [이력 관리](history.md): 기록하는 이벤트, 조회, 보관 기간
-- [인증·인가](auth.md): 사용자와 역할, 세션과 API 토큰
-- [웹 UI](web-ui.md): 관리 화면
+- [Health checks and the reconcile loop](health-check.md): HTTP/HTTPS/TCP/gRPC checks, execution rules, adding a new check kind, `Reconciler`
+- [DNS providers](dns-providers.md): Cloudflare, AWS Route 53, Google Cloud DNS, Azure DNS
+- [DNS sync](dns-sync.md): sync rules, safety rules, sync status and Prometheus metrics
+- [History](history.md): recorded events, querying, retention
+- [Authentication and authorization](auth.md): users and roles, sessions and API tokens
+- [Web UI](web-ui.md): management console
 
-## 운영과 개발
+## Operations and development
 
-- [설정](configuration.md): 환경 변수와 `.env` 파일
-- [REST API](api.md): 인증, 엔드포인트, 요청·응답 형식, 예시
-- [배포](../deploy/README.md): 컨테이너 이미지, Kubernetes 배포
-- [개발 가이드](development.md): 로컬 실행, 테스트
-- [로드맵](roadmap.md)
+- [Configuration](configuration.md): environment variables and `.env` files
+- [REST API](api.md): authentication, endpoints, request and response formats, examples
+- [Deployment](../deploy/README.md): container image, Kubernetes deployment
+- [Development guide](development.md): running locally, testing
+- [Roadmap](roadmap.md)
+
+## Community
+
+- [Contributing](../CONTRIBUTING.md)
+- [Governance](../GOVERNANCE.md)
+- [Maintainers](../MAINTAINERS.md)
+- [Security policy](../SECURITY.md)
+- [Code of conduct](../CODE_OF_CONDUCT.md)

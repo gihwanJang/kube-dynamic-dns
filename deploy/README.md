@@ -1,52 +1,82 @@
-# 배포 (Kubernetes)
+# Deployment (Kubernetes)
 
-## 이미지
+The manifests in [`k8s/`](k8s) deploy a single replica with a PersistentVolumeClaim for the SQLite database.
 
-GitHub Container Registry(`ghcr.io/gihwanjang/kube-dynamic-dns`)에 올립니다. `write:packages` 권한이 필요합니다.
+## Image
+
+Pre-built images are published to the GitHub Container Registry as `ghcr.io/gihwanjang/kube-dynamic-dns`. To build and push your own multi-arch image:
 
 ```bash
-gh auth token | docker login ghcr.io -u gihwanJang --password-stdin
 docker buildx build --platform linux/amd64,linux/arm64 \
-  -t ghcr.io/gihwanjang/kube-dynamic-dns:latest --push .
+  -t <registry>/kube-dynamic-dns:<tag> --push .
 ```
 
-패키지가 비공개면 클러스터가 이미지를 받을 수 없으니, GitHub의 패키지 설정에서 공개로 바꾸거나 imagePullSecret을 추가하세요.
+If you use your own image, update `image:` in [`k8s/deployment.yaml`](k8s/deployment.yaml). If the registry is private, add an `imagePullSecret`.
 
-## 비밀 값
+## Secrets
 
-저장소에 넣지 않고 클러스터에 직접 만듭니다.
+Credentials are never stored in the repository. Create the Secret `kube-dynamic-dns` before applying the manifests. Example for Cloudflare:
 
 ```bash
 kubectl apply -f deploy/k8s/namespace.yaml
 kubectl -n kube-dynamic-dns create secret generic kube-dynamic-dns \
-  --from-literal=CLOUDFLARE_API_TOKEN='<Zone DNS Edit 권한 토큰>' \
-  --from-literal=CLOUDFLARE_ZONE_ID='<Zone ID>' \
-  --from-literal=ADMIN_PASSWORD='<첫 admin 비밀번호>'
+  --from-literal=CLOUDFLARE_API_TOKEN='<token with Zone DNS Edit permission>' \
+  --from-literal=CLOUDFLARE_ZONE_ID='<zone id>' \
+  --from-literal=ADMIN_PASSWORD='<initial admin password>'
 ```
 
-- `--from-file`로 비밀번호 파일을 넣을 때는 파일 끝에 줄바꿈이 없어야 합니다 (`printf %s ... > file`). 줄바꿈도 비밀번호에 포함됩니다.
-- 다른 DNS 벤더를 쓰려면 `deployment.yaml`의 env에 `DNS_PROVIDER`(`route53`, `google`, `azure`)를 넣고, Secret에는 벤더별 값을 넣습니다 ([설정 문서](../docs/configuration.md) 참고).
-  - Route 53: `ROUTE53_HOSTED_ZONE_ID` + `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (EKS IRSA를 쓰면 키 대신 서비스 어카운트에 역할을 연결)
-  - Google Cloud DNS: `GOOGLE_DNS_MANAGED_ZONE`, `GOOGLE_CLOUD_PROJECT` (GKE Workload Identity 또는 서비스 계정 키 파일 마운트 + `GOOGLE_APPLICATION_CREDENTIALS`)
-  - Azure DNS: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`(또는 AKS Workload Identity), `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_DNS_ZONE`
-- Cloudflare 토큰에 클라이언트 IP 필터를 걸었다면, 파드가 도는 노드의 출구 IP를 허용해야 합니다. 아니면 동기화가 `10000 Authentication error`(401)로 실패합니다.
+- When you load a password with `--from-file`, make sure the file has no trailing newline (`printf %s ... > file`); the newline becomes part of the password.
+- For another DNS provider, set `DNS_PROVIDER` (`route53`, `google`, `azure`) in the Deployment's `env` and put the provider settings in the Secret. See [Configuration](../docs/configuration.md) and [DNS providers](../docs/dns-providers.md).
+  - Route 53: `ROUTE53_HOSTED_ZONE_ID` plus `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`. On EKS, prefer IRSA or Pod Identity and bind a role to the service account instead of using keys.
+  - Google Cloud DNS: `GOOGLE_DNS_MANAGED_ZONE`, `GOOGLE_CLOUD_PROJECT`. Use GKE Workload Identity, or mount a service account key file and set `GOOGLE_APPLICATION_CREDENTIALS`.
+  - Azure DNS: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` (or AKS Workload Identity), `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_DNS_ZONE`.
+- If your Cloudflare token has a client IP filter, allow the egress IPs of your nodes. Otherwise sync fails with `10000 Authentication error` (401).
 
-## 배포
+## Deploy
 
 ```bash
 kubectl apply -k deploy/k8s
 kubectl -n kube-dynamic-dns rollout status deploy/kube-dynamic-dns
 ```
 
-- SQLite 데이터는 `node-1` 노드의 `/var/lib/kube-dynamic-dns`에 남습니다 (클러스터에 StorageClass가 없어 hostPath 사용).
-- 웹 UI/API는 클러스터 밖에 노출하지 않습니다. 접속은 포트 포워딩으로 합니다.
+- The SQLite database lives on the PVC `kube-dynamic-dns-data` (1Gi, `ReadWriteOnce`, default StorageClass). Run only one replica.
+- The web UI and API are not exposed outside the cluster. Use port forwarding, or add your own Ingress/Gateway with TLS.
 
 ```bash
 kubectl -n kube-dynamic-dns port-forward svc/kube-dynamic-dns 58080:80
 # http://localhost:58080 (admin / ADMIN_PASSWORD)
 ```
 
-## 레코드 등록 예시 (app.example.com)
+### Clusters without a StorageClass
+
+If the cluster has no dynamic provisioning, you can keep the data on a node with `hostPath` and pin the pod to that node. Create a local overlay (outside this directory) such as:
+
+```yaml
+# kustomization.yaml
+resources:
+  - <path-to>/deploy/k8s
+patches:
+  - target: {kind: PersistentVolumeClaim, name: kube-dynamic-dns-data}
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: kube-dynamic-dns-data, namespace: kube-dynamic-dns}
+  - target: {kind: Deployment, name: kube-dynamic-dns}
+    patch: |
+      - op: add
+        path: /spec/template/spec/nodeSelector
+        value: {kubernetes.io/hostname: <node-name>}
+      - op: replace
+        path: /spec/template/spec/volumes/0
+        value:
+          name: data
+          hostPath: {path: /var/lib/kube-dynamic-dns, type: DirectoryOrCreate}
+```
+
+## Example: register a record
+
+Create an A record and link two gateway IPs with TCP health checks:
 
 ```bash
 B=http://localhost:58080/api/v1; H="Authorization: Bearer $TOKEN"

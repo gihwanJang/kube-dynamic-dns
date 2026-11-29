@@ -1,35 +1,38 @@
 # kube-dynamic-dns
 
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
 [![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](scripts/coverage.sh)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?logo=openapiinitiative&logoColor=white)](api/openapi.yaml)
 
 ----
 
-kube-dynamic-dns는 Kubernetes 환경의 Istio Gateway(노드·로드밸런서·외부 서버 IP)를 헬스체크하고, 그 결과에 따라 DNS 벤더의 레코드를 자동으로 갱신하는 서비스입니다.
-장애가 난 IP는 DNS에서 빼고, 회복하면 다시 넣습니다.
+kube-dynamic-dns health-checks the public entry points of a Kubernetes environment (Istio Gateway nodes, load balancers, external servers) and keeps DNS records at your DNS provider in sync with the results.
+Unhealthy IPs are removed from DNS and added back when they recover.
 
-지원하는 DNS 벤더는 Cloudflare, AWS Route 53, Google Cloud DNS, Azure DNS입니다.
-HTTP/HTTPS/TCP/gRPC 헬스체크, 변경 이력, REST API(OpenAPI 명세), 역할 기반 인증, 웹 관리 UI, Prometheus 메트릭을 단일 바이너리(SQLite 내장, CGO 불필요)로 제공합니다.
+Supported DNS providers are Cloudflare, AWS Route 53, Google Cloud DNS, and Azure DNS.
+It ships HTTP/HTTPS/TCP/gRPC health checks, change history, a REST API (with an OpenAPI spec), role-based authentication, a web UI, and Prometheus metrics in a single binary (embedded SQLite, no CGO).
+
+Unlike [ExternalDNS](https://github.com/kubernetes-sigs/external-dns), which derives records from Kubernetes resources, kube-dynamic-dns decides which IPs to publish based on its own health checks, without relying on provider-specific features such as Route 53 health checks or Cloudflare Load Balancing.
 
 ----
 
 ## To start using kube-dynamic-dns
 
-Kubernetes에 배포하는 방법은 [deploy/README.md](deploy/README.md)를 참고하세요.
+See [deploy/README.md](deploy/README.md) to deploy it on Kubernetes.
 
 ```bash
 kubectl apply -k deploy/k8s
 kubectl -n kube-dynamic-dns port-forward svc/kube-dynamic-dns 58080:80
 ```
 
-- 환경 변수와 DNS 벤더 설정: [docs/configuration.md](docs/configuration.md)
-- 벤더별 인증·권한·제약: [docs/dns-providers.md](docs/dns-providers.md)
-- REST API: [docs/api.md](docs/api.md) (서버의 `GET /openapi.yaml`로도 제공)
+- Environment variables and DNS provider settings: [docs/configuration.md](docs/configuration.md)
+- Authentication, permissions, and limits per provider: [docs/dns-providers.md](docs/dns-providers.md)
+- REST API: [docs/api.md](docs/api.md) (also served by the server at `GET /openapi.yaml`)
 
 ## To start developing kube-dynamic-dns
 
-Go 1.27 이상이 필요합니다. 웹 UI를 빌드하려면 Node.js 20 이상이 필요합니다.
+You need Go 1.27 or later. Building the web UI requires Node.js 20 or later.
 
 ```bash
 git clone https://github.com/gihwanJang/kube-dynamic-dns
@@ -37,34 +40,45 @@ cd kube-dynamic-dns
 go run ./cmd/server          # http://localhost:58080 (admin / dev-admin-password)
 ```
 
-웹 UI와 서버를 함께 빌드하고 테스트하려면:
+To build the web UI and the server together, and to run the tests:
 
 ```bash
-./scripts/build.sh           # 결과: bin/kube-dynamic-dns
-./scripts/coverage.sh        # 전체 테스트 + 커버리지 (100% 미만이면 실패)
+./scripts/build.sh           # output: bin/kube-dynamic-dns
+./scripts/coverage.sh        # all tests + coverage (fails below 100%)
 ```
 
-자세한 내용은 [개발 가이드](docs/development.md)를 참고하세요.
+See the [development guide](docs/development.md) for details and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## Documentation
 
-설계 문서와 기능 문서는 [docs/](docs/README.md)에 있습니다.
+Design and feature documents live in [docs/](docs/README.md).
 
-| 문서 | 내용 |
+| Document | Contents |
 |---|---|
-| [아키텍처](docs/architecture.md) | 기술 스택, 헥사고날 구조, 기동 흐름, 디렉터리 구조 |
-| [도메인 모델과 유스케이스](docs/domain.md) | Record, Target, ProviderRecord, 저장소 포트, 유스케이스 |
-| [헬스체크와 주기 작업](docs/health-check.md) | 검사 방식, 실행 규칙, `Reconciler` |
-| [DNS 벤더](docs/dns-providers.md) | Cloudflare, Route 53, Cloud DNS, Azure DNS 어댑터 |
-| [DNS 동기화](docs/dns-sync.md) | 안전 규칙, fail-open, dry-run, 상태·메트릭 |
-| [이력 관리](docs/history.md) | 이벤트 종류, 조회, 보관 기간 |
-| [인증·인가](docs/auth.md) | 사용자와 역할, 세션·API 토큰 |
-| [웹 UI](docs/web-ui.md) | 관리 화면 |
-| [설정](docs/configuration.md) | 환경 변수 |
-| [데이터베이스](docs/database.md) | SQLite 설정, 스키마, 마이그레이션 |
-| [REST API](docs/api.md) | 엔드포인트, 요청·응답 형식, 예시 |
-| [개발 가이드](docs/development.md) | 로컬 실행, 테스트 |
+| [Architecture](docs/architecture.md) | Tech stack, hexagonal architecture, startup flow, project structure |
+| [Domain model and use cases](docs/domain.md) | Record, Target, ProviderRecord, repository ports, use cases |
+| [Health checks and the reconcile loop](docs/health-check.md) | Check kinds, execution rules, `Reconciler` |
+| [DNS providers](docs/dns-providers.md) | Cloudflare, Route 53, Cloud DNS, and Azure DNS adapters |
+| [DNS sync](docs/dns-sync.md) | Safety rules, fail-open, dry-run, status and metrics |
+| [History](docs/history.md) | Event kinds, queries, retention |
+| [Authentication and authorization](docs/auth.md) | Users and roles, sessions and API tokens |
+| [Web UI](docs/web-ui.md) | Admin screens |
+| [Configuration](docs/configuration.md) | Environment variables |
+| [Database](docs/database.md) | SQLite settings, schema, migrations |
+| [REST API](docs/api.md) | Endpoints, request and response format, examples |
+| [Development guide](docs/development.md) | Running locally, testing |
+
+## Community
+
+- [Contributing](CONTRIBUTING.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Security policy](SECURITY.md)
+- [Governance](GOVERNANCE.md) and [maintainers](MAINTAINERS.md)
 
 ## Roadmap
 
-구현 현황과 남은 작업은 [docs/roadmap.md](docs/roadmap.md)에 있습니다.
+See [docs/roadmap.md](docs/roadmap.md) for what is done and what is planned.
+
+## License
+
+kube-dynamic-dns is licensed under the [Apache License 2.0](LICENSE).

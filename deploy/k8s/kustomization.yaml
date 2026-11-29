@@ -1,8 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# Secret `kube-dynamic-dns`(CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID, ADMIN_PASSWORD)는
-# 저장소에 두지 않고 kubectl create secret으로 따로 만든다. deploy/README.md 참고.
+# The Secret `kube-dynamic-dns` (DNS provider credentials, ADMIN_PASSWORD) is not stored in the
+# repository. Create it with kubectl before applying; see deploy/README.md.
 resources:
   - namespace.yaml
+  - pvc.yaml
   - deployment.yaml
   - service.yaml
