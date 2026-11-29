@@ -79,6 +79,15 @@ func TestLoadErrors(t *testing.T) {
 		{"unparsable SESSION_TTL", func(t *testing.T) { t.Setenv("SESSION_TTL", "long") }},
 		{"zero SESSION_TTL", func(t *testing.T) { t.Setenv("SESSION_TTL", "0s") }},
 		{"unparsable COOKIE_SECURE", func(t *testing.T) { t.Setenv("COOKIE_SECURE", "sure") }},
+		{"unknown DNS_PROVIDER", func(t *testing.T) { t.Setenv("DNS_PROVIDER", "bind") }},
+		{"cloudflare without token", func(t *testing.T) { t.Setenv("DNS_PROVIDER", "cloudflare") }},
+		{"route53 without hosted zone", func(t *testing.T) { t.Setenv("DNS_PROVIDER", "route53") }},
+		{"google without managed zone", func(t *testing.T) { t.Setenv("DNS_PROVIDER", "google") }},
+		{"azure without settings", func(t *testing.T) { t.Setenv("DNS_PROVIDER", "azure") }},
+		{"azure without credentials", func(t *testing.T) {
+			setAzure(t)
+			t.Setenv("AZURE_CLIENT_SECRET", "")
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -119,5 +128,62 @@ func TestLoadAuth(t *testing.T) {
 	testutil.NoErr(t, err)
 	if !cfg.CookieSecure || cfg.AdminUsername != "root" || cfg.AdminPassword != "change-me-now" || cfg.SessionTTL != time.Hour {
 		t.Fatalf("unexpected auth config: %+v", cfg)
+	}
+}
+
+func setAzure(t *testing.T) {
+	for k, v := range map[string]string{
+		"DNS_PROVIDER": "azure", "AZURE_TENANT_ID": "tenant", "AZURE_CLIENT_ID": "client", "AZURE_CLIENT_SECRET": "secret",
+		"AZURE_SUBSCRIPTION_ID": "sub", "AZURE_RESOURCE_GROUP": "rg", "AZURE_DNS_ZONE": "example.com",
+	} {
+		t.Setenv(k, v)
+	}
+}
+
+func TestLoadDNSProviders(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T)
+		want  string
+	}{
+		{"none", func(t *testing.T) {}, ""},
+		{"cloudflare by token (compat)", func(t *testing.T) {
+			t.Setenv("CLOUDFLARE_API_TOKEN", "token")
+			t.Setenv("CLOUDFLARE_ZONE_ID", "zone")
+		}, "cloudflare"},
+		{"route53", func(t *testing.T) {
+			t.Setenv("DNS_PROVIDER", "route53")
+			t.Setenv("ROUTE53_HOSTED_ZONE_ID", "Z123")
+		}, "route53"},
+		{"google", func(t *testing.T) {
+			t.Setenv("DNS_PROVIDER", "google")
+			t.Setenv("GOOGLE_DNS_MANAGED_ZONE", "example-com")
+		}, "google"},
+		{"azure with secret", setAzure, "azure"},
+		{"azure with workload identity", func(t *testing.T) {
+			setAzure(t)
+			t.Setenv("AZURE_CLIENT_SECRET", "")
+			t.Setenv("AZURE_FEDERATED_TOKEN_FILE", "/var/run/secrets/azure/tokens/azure-identity-token")
+		}, "azure"},
+		{"explicit provider wins over cloudflare token", func(t *testing.T) {
+			t.Setenv("CLOUDFLARE_API_TOKEN", "token")
+			t.Setenv("CLOUDFLARE_ZONE_ID", "zone")
+			t.Setenv("DNS_PROVIDER", "route53")
+			t.Setenv("ROUTE53_HOSTED_ZONE_ID", "Z123")
+		}, "route53"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testutil.IsolateEnv(t)
+			tt.setup(t)
+			cfg, err := config.Load()
+			testutil.NoErr(t, err)
+			if got := cfg.DNSProvider(); got != tt.want {
+				t.Fatalf("DNSProvider() = %q, want %q", got, tt.want)
+			}
+			if cfg.CloudflareEnabled() != (tt.want == "cloudflare") {
+				t.Errorf("CloudflareEnabled() = %t", cfg.CloudflareEnabled())
+			}
+		})
 	}
 }

@@ -92,6 +92,68 @@ func TestRunGracefulShutdown(t *testing.T) {
 	}
 }
 
+// TestRunDNSProviders는 벤더마다 서버가 기동되고, DNS 벤더 API가 연결되는지 확인한다.
+func TestRunDNSProviders(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T) (requests func() int)
+	}{
+		{"route53", func(t *testing.T) func() int {
+			f := testutil.NewFakeRoute53(t)
+			f.UseCredentials(t)
+			t.Setenv("DNS_PROVIDER", "route53")
+			t.Setenv("ROUTE53_HOSTED_ZONE_ID", f.ZoneID)
+			t.Setenv("ROUTE53_API_BASE_URL", f.URL)
+			return func() int { return len(f.Requests()) }
+		}},
+		{"google", func(t *testing.T) func() int {
+			f := testutil.NewFakeGoogleDNS(t)
+			f.UseCredentials(t, "")
+			t.Setenv("DNS_PROVIDER", "google")
+			t.Setenv("GOOGLE_CLOUD_PROJECT", f.Project)
+			t.Setenv("GOOGLE_DNS_MANAGED_ZONE", f.Zone)
+			t.Setenv("GOOGLE_DNS_API_BASE_URL", f.URL)
+			return func() int { return len(f.Requests()) }
+		}},
+		{"azure", func(t *testing.T) func() int {
+			f := testutil.NewFakeAzureDNS(t)
+			for k, v := range map[string]string{
+				"DNS_PROVIDER": "azure", "AZURE_TENANT_ID": f.Tenant, "AZURE_CLIENT_ID": f.ClientID,
+				"AZURE_CLIENT_SECRET": f.ClientSecret, "AZURE_AUTHORITY_HOST": f.URL, "AZURE_SUBSCRIPTION_ID": f.Subscription,
+				"AZURE_RESOURCE_GROUP": f.ResourceGroup, "AZURE_DNS_ZONE": f.Zone, "AZURE_RESOURCE_MANAGER_URL": f.URL,
+			} {
+				t.Setenv(k, v)
+			}
+			return func() int { return len(f.Requests()) }
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, port := setEnv(t)
+			t.Setenv("HEALTH_CHECK_INTERVAL", "10ms") // 주기 동기화가 벤더 API를 호출해야 한다
+			requests := tt.setup(t)
+
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- bootstrap.Run(ctx) }()
+			waitHealthy(t, port, done)
+			for deadline := time.Now().Add(5 * time.Second); requests() == 0; {
+				if time.Now().After(deadline) {
+					t.Fatal("dns sync did not call the provider")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			cancel()
+			select {
+			case err := <-done:
+				testutil.NoErr(t, err)
+			case <-time.After(15 * time.Second):
+				t.Fatal("server did not shut down")
+			}
+		})
+	}
+}
+
 func TestRunErrors(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -110,6 +172,11 @@ func TestRunErrors(t *testing.T) {
 		}},
 		{"invalid initial admin password", func(t *testing.T, _ string, _ int) {
 			t.Setenv("ADMIN_PASSWORD", "short")
+		}},
+		{"dns provider creation fails", func(t *testing.T, dir string, _ int) {
+			t.Setenv("DNS_PROVIDER", "google")
+			t.Setenv("GOOGLE_DNS_MANAGED_ZONE", "zone")
+			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", filepath.Join(dir, "missing.json"))
 		}},
 		{"port already in use", func(t *testing.T, _ string, port int) {
 			l, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
