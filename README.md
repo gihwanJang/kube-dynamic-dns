@@ -1,5 +1,6 @@
 # kube-dynamic-dns
 
+[![CI](https://github.com/gihwanJang/kube-dynamic-dns/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gihwanJang/kube-dynamic-dns/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
 [![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](scripts/coverage.sh)

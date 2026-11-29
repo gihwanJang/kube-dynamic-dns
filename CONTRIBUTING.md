@@ -33,6 +33,7 @@ All changes must keep the test suite green and **Go coverage at 100%**:
 - Tests live under `test/` (and `web/test/`) as external packages, so they exercise only the public API.
 - Never call real cloud APIs in tests. Use the fake servers in `test/testutil` (Cloudflare, Route 53, Cloud DNS, Azure DNS) or add one.
 - When you change the REST API, update [`api/openapi.yaml`](api/openapi.yaml); a contract test checks that the spec matches the server.
+- CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs all of the above on every pull request: gofmt, `go vet`, `go mod tidy`, Go tests with 100% coverage, web type check and unit tests with 100% coverage, Playwright E2E tests against the real server, and a container image build. All jobs must pass before merging.
 
 ## Adding a DNS provider
 
