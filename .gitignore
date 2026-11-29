@@ -1,4 +1,27 @@
-
+# 빌드·실행 산출물
+bin/
 data/
 coverage/
-bin/
+*.out
+*.test
+
+# 비밀 값이 들어갈 수 있는 환경 파일 (개발용 .env.dev만 커밋)
+.env
+.env.*
+!.env.dev
+
+# IDE·에디터 (JetBrains, VS Code, Vim 등)
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+.junie/
+.fleet/
+.vscode/
+*.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db
