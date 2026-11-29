@@ -25,7 +25,7 @@ kubectl -n kube-dynamic-dns create secret generic kube-dynamic-dns \
 ```
 
 - `--from-file`로 비밀번호 파일을 넣을 때는 파일 끝에 줄바꿈이 없어야 합니다 (`printf %s ... > file`). 줄바꿈도 비밀번호에 포함됩니다.
-- 다른 DNS 벤더를 쓰려면 `deployment.yaml`의 env에 `DNS_PROVIDER`(`route53`, `google`, `azure`)를 넣고, Secret에는 벤더별 값을 넣습니다 (루트 README의 "설정" 참고).
+- 다른 DNS 벤더를 쓰려면 `deployment.yaml`의 env에 `DNS_PROVIDER`(`route53`, `google`, `azure`)를 넣고, Secret에는 벤더별 값을 넣습니다 ([설정 문서](../docs/configuration.md) 참고).
   - Route 53: `ROUTE53_HOSTED_ZONE_ID` + `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (EKS IRSA를 쓰면 키 대신 서비스 어카운트에 역할을 연결)
   - Google Cloud DNS: `GOOGLE_DNS_MANAGED_ZONE`, `GOOGLE_CLOUD_PROJECT` (GKE Workload Identity 또는 서비스 계정 키 파일 마운트 + `GOOGLE_APPLICATION_CREDENTIALS`)
   - Azure DNS: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`(또는 AKS Workload Identity), `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_DNS_ZONE`
