@@ -1,119 +1,119 @@
-# 데이터베이스
+# Database
 
-SQLite 연결 설정, 스키마, 마이그레이션입니다.
+SQLite connection settings, schema, and migrations.
 
-## 데이터베이스
+## Database
 
-### 연결 설정
+### Connection settings
 
-`sqlite.Open()`은 커넥션마다 적용되도록 DSN에 PRAGMA를 넣습니다.
+`sqlite.Open()` puts the PRAGMAs in the DSN so that they apply to every connection.
 
-| 설정 | 목적 |
+| Setting | Purpose |
 |---|---|
-| `journal_mode(WAL)` | 쓰기 중에도 읽기 가능 |
-| `synchronous(NORMAL)` | WAL에서 안전하면서 빠른 동기화 수준 |
-| `busy_timeout(5000)` | 잠금 시 최대 5초 대기 |
-| `foreign_keys(1)` | 외래 키 및 CASCADE 활성화 |
-| `_txlock=immediate` | 트랜잭션 시작 시 쓰기 잠금 확보 |
+| `journal_mode(WAL)` | Allows reads during writes |
+| `synchronous(NORMAL)` | A sync level that is safe with WAL and fast |
+| `busy_timeout(5000)` | Waits up to 5 seconds when the database is locked |
+| `foreign_keys(1)` | Enables foreign keys and CASCADE |
+| `_txlock=immediate` | Acquires the write lock when a transaction starts |
 
-### 스키마
+### Schema
 
-**`records`**: DNS 레코드
+**`records`**: DNS records
 
-| 컬럼 | 타입 | 설명 |
+| Column | Type | Description |
 |---|---|---|
 | `id` | TEXT PK | UUID |
-| `name` | TEXT | 레코드 이름 |
-| `type` | TEXT | 레코드 타입 |
-| `value` | TEXT | 타입별 부가 정보, 기본 `''` |
-| `ttl` | INTEGER | 기본 300 |
+| `name` | TEXT | Record name |
+| `type` | TEXT | Record type |
+| `value` | TEXT | Type-specific data, default `''` |
+| `ttl` | INTEGER | Default 300 |
 | `created_at` / `updated_at` | TEXT | RFC3339 |
 
-인덱스: `idx_records_name_type (name, type)` (비유일)
+Index: `idx_records_name_type (name, type)` (non-unique)
 
-**`targets`**: IP 타겟
+**`targets`**: IP targets
 
-| 컬럼 | 타입 | 설명 |
+| Column | Type | Description |
 |---|---|---|
 | `id` | TEXT PK | UUID |
-| `ip` | TEXT | 공인 IP (`idx_targets_ip` 유일 인덱스) |
-| `source_kind` | TEXT | 기본 `external` |
-| `source_id` | TEXT | 기본 `''` |
+| `ip` | TEXT | Public IP (unique index `idx_targets_ip`) |
+| `source_kind` | TEXT | Default `external` |
+| `source_id` | TEXT | Default `''` |
 | `created_at` | TEXT | RFC3339 |
-| `health_check` | TEXT | 헬스체크 명세 JSON, `''`이면 없음 (마이그레이션 2) |
-| `health_status` | TEXT | `unknown` / `healthy` / `unhealthy`, 기본 `unknown` |
-| `health_checked_at` | TEXT | 최근 검사 시각 RFC3339, `''`이면 미검사 |
-| `health_message` | TEXT | 최근 실패 사유 |
+| `health_check` | TEXT | Health check spec as JSON; `''` means none (migration 2) |
+| `health_status` | TEXT | `unknown` / `healthy` / `unhealthy`, default `unknown` |
+| `health_checked_at` | TEXT | Latest check time in RFC3339; `''` means never checked |
+| `health_message` | TEXT | Latest failure reason |
 
-**`events`**: 이력 (마이그레이션 3)
+**`events`**: History (migration 3)
 
-| 컬럼 | 타입 | 설명 |
+| Column | Type | Description |
 |---|---|---|
 | `id` | TEXT PK | UUID |
-| `kind` | TEXT | 이벤트 종류 |
-| `subject_id` / `subject` | TEXT | 대상 식별자 / 사람이 읽을 이름 |
-| `message` / `error` | TEXT | 내용 / 실패 사유 |
-| `occurred_at` | TEXT | 발생 시각. 고정 길이 UTC(나노초 9자리)라 문자열 정렬 = 시간 정렬 |
+| `kind` | TEXT | Event kind |
+| `subject_id` / `subject` | TEXT | Subject identifier / human-readable name |
+| `message` / `error` | TEXT | Message / failure reason |
+| `occurred_at` | TEXT | Time of occurrence. Fixed-length UTC (9-digit nanoseconds), so string order = chronological order |
 
-인덱스: `occurred_at`, `(subject_id, occurred_at)`, `(kind, occurred_at)`
+Indexes: `occurred_at`, `(subject_id, occurred_at)`, `(kind, occurred_at)`
 
-`actor` 컬럼(작업한 사용자 이름, 마이그레이션 4)이 추가되었습니다.
+An `actor` column (username of the user who performed the action, migration 4) was added.
 
-**`users`**: 사용자 (마이그레이션 4)
+**`users`**: Users (migration 4)
 
-| 컬럼 | 타입 | 설명 |
+| Column | Type | Description |
 |---|---|---|
 | `id` | TEXT PK | UUID |
-| `username` | TEXT UNIQUE | 소문자로 정규화 |
+| `username` | TEXT UNIQUE | Normalized to lowercase |
 | `password_hash` | TEXT | bcrypt |
 | `role` | TEXT | `admin` / `editor` / `viewer` |
-| `disabled` | INTEGER | 1이면 로그인·토큰 사용 불가 |
+| `disabled` | INTEGER | If 1, the user cannot log in or use tokens |
 | `created_at` / `updated_at` | TEXT | RFC3339 |
 
-**`sessions`**: 웹 로그인 세션 (마이그레이션 4)
+**`sessions`**: Web login sessions (migration 4)
 
-| 컬럼 | 타입 | 설명 |
+| Column | Type | Description |
 |---|---|---|
-| `token_hash` | TEXT PK | 세션 토큰의 SHA-256 (원문은 쿠키에만) |
+| `token_hash` | TEXT PK | SHA-256 of the session token (the raw token lives only in the cookie) |
 | `user_id` | TEXT FK → `users.id` | `ON DELETE CASCADE` |
-| `csrf_token` | TEXT | 상태 변경 요청에 필요한 값 |
-| `created_at` / `expires_at` | TEXT | RFC3339. 만료된 세션은 로그인 때 정리 |
+| `csrf_token` | TEXT | Required for state-changing requests |
+| `created_at` / `expires_at` | TEXT | RFC3339. Expired sessions are cleaned up at login |
 
-**`api_tokens`**: API 토큰 (마이그레이션 4)
+**`api_tokens`**: API tokens (migration 4)
 
-| 컬럼 | 타입 | 설명 |
+| Column | Type | Description |
 |---|---|---|
 | `id` | TEXT PK | UUID |
 | `user_id` | TEXT FK → `users.id` | `ON DELETE CASCADE` |
-| `name` | TEXT | 토큰 이름 |
-| `token_hash` | TEXT UNIQUE | 토큰의 SHA-256 |
-| `hint` | TEXT | 식별용 원문 앞부분 (`kdd_ABCD…`) |
-| `created_at` / `last_used_at` / `expires_at` | TEXT | RFC3339, `''`이면 없음 |
+| `name` | TEXT | Token name |
+| `token_hash` | TEXT UNIQUE | SHA-256 of the token |
+| `hint` | TEXT | Leading part of the raw token, for identification (`kdd_ABCD…`) |
+| `created_at` / `last_used_at` / `expires_at` | TEXT | RFC3339; `''` means none |
 
-**`record_targets`**: Record ↔ Target N:M 연결
+**`record_targets`**: Record ↔ Target N:M associations
 
-| 컬럼 | 타입 | 설명 |
+| Column | Type | Description |
 |---|---|---|
 | `id` | TEXT PK | UUID |
 | `record_id` | TEXT FK → `records.id` | `ON DELETE CASCADE` |
 | `target_id` | TEXT FK → `targets.id` | `ON DELETE CASCADE` |
 | `created_at` | TEXT | RFC3339 |
 
-제약: `UNIQUE (record_id, target_id)`, 양쪽 FK에 인덱스
+Constraints: `UNIQUE (record_id, target_id)`, indexes on both FKs
 
-### 마이그레이션
+### Migrations
 
-마이그레이션 SQL은 `internal/adapter/sqlite/migrations/`에 있고 `go:embed`로 바이너리에 포함됩니다. 애플리케이션이 시작할 때 `sqlite.Open()`이 goose Provider API로 미적용 마이그레이션을 자동 실행합니다(전역 상태를 쓰지 않음).
+Migration SQL files live in `internal/adapter/sqlite/migrations/` and are embedded in the binary with `go:embed`. When the application starts, `sqlite.Open()` automatically runs pending migrations using the goose Provider API (no global state).
 
 ```bash
-# goose CLI 설치
+# Install the goose CLI
 go install github.com/pressly/goose/v3/cmd/goose@latest
 
-# 새 마이그레이션 생성
-goose -dir internal/adapter/sqlite/migrations create <이름> sql
+# Create a new migration
+goose -dir internal/adapter/sqlite/migrations create <name> sql
 
-# 상태 확인
+# Check status
 goose -dir internal/adapter/sqlite/migrations sqlite3 ./data/app.db status
 ```
 
-생성된 파일의 `-- +goose Up` 아래에 적용 SQL, `-- +goose Down` 아래에 롤백 SQL을 작성합니다.
+In the generated file, write the migration SQL under `-- +goose Up` and the rollback SQL under `-- +goose Down`.

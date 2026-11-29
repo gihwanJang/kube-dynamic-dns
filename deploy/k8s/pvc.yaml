@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kube-dynamic-dns-data
+  namespace: kube-dynamic-dns
+  labels:
+    app: kube-dynamic-dns
+spec:
+  # Uses the cluster's default StorageClass. Set storageClassName to pick another one.
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

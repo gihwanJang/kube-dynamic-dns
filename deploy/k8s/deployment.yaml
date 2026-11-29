@@ -6,7 +6,7 @@ metadata:
   labels:
     app: kube-dynamic-dns
 spec:
-  # SQLite 파일 하나를 쓰므로 인스턴스는 하나만. 교체 시 이전 파드를 먼저 내린다.
+  # The server writes a single SQLite file, so run exactly one instance and stop the old pod before starting a new one.
   replicas: 1
   strategy:
     type: Recreate
@@ -22,9 +22,6 @@ spec:
         prometheus.io/port: "8080"
         prometheus.io/path: /metrics
     spec:
-      # 클러스터에 StorageClass가 없어 hostPath를 쓴다. 데이터가 노드에 남도록 노드를 고정한다.
-      nodeSelector:
-        kubernetes.io/hostname: node-1
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -32,7 +29,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
-        # hostPath는 root 소유로 만들어지므로 nonroot(65532)가 쓸 수 있게 소유자를 바꾼다.
+        # Some volume types (e.g. hostPath) are created owned by root; hand the data directory to the nonroot user (65532).
         - name: fix-data-permissions
           image: busybox:1.37
           command: ["sh", "-c", "chown -R 65532:65532 /data"]
@@ -66,7 +63,7 @@ spec:
               value: "false"
             - name: SYNC_DRY_RUN
               value: "false"
-          # CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID, ADMIN_PASSWORD
+          # DNS provider credentials and ADMIN_PASSWORD come from the Secret (see deploy/README.md).
           envFrom:
             - secretRef:
                 name: kube-dynamic-dns
@@ -97,6 +94,5 @@ spec:
               mountPath: /data
       volumes:
         - name: data
-          hostPath:
-            path: /var/lib/kube-dynamic-dns
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: kube-dynamic-dns-data

@@ -1,146 +1,146 @@
 # REST API
 
-`/api/v1` REST API의 인증, 엔드포인트, 요청·응답 형식입니다.
+Authentication, endpoints, and request/response formats for the `/api/v1` REST API.
 
 ## REST API
 
-모든 API는 `/api/v1` 아래에 있고 JSON을 주고받습니다. `GET /healthz`(서버 상태), `GET /openapi.yaml`(API 명세), `GET /metrics`(Prometheus 메트릭), `POST /api/v1/auth/login`만 인증 없이 열려 있습니다. 인증 방식과 역할은 [인증·인가](auth.md)를 참고하세요.
+All APIs live under `/api/v1` and exchange JSON. Only `GET /healthz` (server health), `GET /openapi.yaml` (API specification), `GET /metrics` (Prometheus metrics), and `POST /api/v1/auth/login` are open without authentication. For authentication methods and roles, see [Authentication and authorization](auth.md).
 
-### OpenAPI 명세
+### OpenAPI specification
 
-전체 요청·응답 스키마는 [`api/openapi.yaml`](../api/openapi.yaml)(OpenAPI 3.1)에 있고, 실행 중인 서버에서도 받을 수 있습니다.
+The full request and response schemas are in [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.1). You can also fetch it from a running server.
 
 ```bash
 curl http://localhost:58080/openapi.yaml -o openapi.yaml
-# Swagger UI로 보기
+# View in Swagger UI
 docker run --rm -p 8081:8080 -e SWAGGER_JSON=/spec/openapi.yaml -v "$PWD/api:/spec" swaggerapi/swagger-ui
 ```
 
-명세는 테스트로 실제 API와 맞춰집니다 (`test/adapter/http/openapi_test.go`).
+Tests keep the specification in sync with the actual API (`test/adapter/http/openapi_test.go`).
 
-- 등록된 라우트와 명세의 경로·메서드가 한쪽에만 있으면 실패합니다.
-- REST API 테스트의 **모든 응답**을 명세와 대조합니다. 문서에 없는 상태 코드, 빠진 필수 필드, 문서에 없는 필드, 타입·enum·uuid·date-time 형식이 어긋나면 실패합니다.
+- The test fails if a path or method exists only in the registered routes or only in the specification.
+- **Every response** in the REST API tests is validated against the specification. The test fails on an undocumented status code, a missing required field, an undocumented field, or a mismatched type, enum, uuid, or date-time format.
 
-API를 바꾸면 `api/openapi.yaml`도 함께 고쳐야 테스트가 통과합니다.
+If you change the API, update `api/openapi.yaml` as well, or the tests will fail.
 
-### 인증
+### Authentication
 
-자동화에서는 API 토큰을 씁니다. 웹 UI의 "내 계정"에서 발급하거나, 로그인 세션으로 API를 호출해 발급합니다.
+For automation, use an API token. Issue one from "내 계정" (My account) in the web UI, or call the API with a login session.
 
 ```bash
 B=http://localhost:58080/api/v1
-# 로그인 (쿠키 저장) → csrf_token으로 토큰 발급
+# Log in (save the cookie) → issue a token using csrf_token
 CSRF=$(curl -s -c jar -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"..."}' $B/auth/login | jq -r .csrf_token)
 curl -s -b jar -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
   -d '{"name":"ci","expires_in":"2160h"}' $B/auth/tokens | jq -r .secret
-# → kdd_… (이때만 볼 수 있음)
+# → kdd_… (shown only this once)
 
 export TOKEN=kdd_...
 curl -H "Authorization: Bearer $TOKEN" $B/records
 ```
 
-### 엔드포인트
+### Endpoints
 
-괄호 안은 필요한 최소 역할입니다. 조회(GET)는 viewer, 변경은 editor입니다.
+The minimum required role is noted in parentheses. Reads (GET) require viewer; changes require editor.
 
-**인증 · 본인 계정**
+**Authentication and own account**
 
-| 메서드 | 경로 | 설명 | 성공 |
+| Method | Path | Description | Success |
 |---|---|---|---|
-| POST | `/auth/login` | 로그인 (인증 없음). 세션 쿠키 설정, `csrf_token` 반환 | 200 |
-| POST | `/auth/logout` | 로그아웃 (세션 삭제, 쿠키 만료) | 204 |
-| GET | `/auth/me` | 현재 사용자, 인증 방식, (세션이면) `csrf_token` | 200 |
-| PUT | `/auth/password` | 본인 비밀번호 변경 `{"current_password","new_password"}`. 다른 세션은 끊김 | 204 |
-| GET | `/auth/tokens` | 내 API 토큰 목록 (원문 없음) | 200 |
-| POST | `/auth/tokens` | 발급 `{"name","expires_in"}` → `{"token", "secret"}` | 201 |
-| DELETE | `/auth/tokens/{id}` | 내 토큰 폐기 (다른 사용자의 토큰은 404) | 204 |
+| POST | `/auth/login` | Log in (no authentication). Sets the session cookie and returns `csrf_token` | 200 |
+| POST | `/auth/logout` | Log out (deletes the session, expires the cookie) | 204 |
+| GET | `/auth/me` | Current user, authentication method, and `csrf_token` (for sessions) | 200 |
+| PUT | `/auth/password` | Change your own password `{"current_password","new_password"}`. Other sessions are terminated | 204 |
+| GET | `/auth/tokens` | List your API tokens (secrets not included) | 200 |
+| POST | `/auth/tokens` | Issue `{"name","expires_in"}` → `{"token", "secret"}` | 201 |
+| DELETE | `/auth/tokens/{id}` | Revoke your token (another user's token returns 404) | 204 |
 
-**사용자 (admin)**
+**Users (admin)**
 
-| 메서드 | 경로 | 설명 | 성공 |
+| Method | Path | Description | Success |
 |---|---|---|---|
-| GET | `/users` | 목록 (이름순) | 200 |
-| POST | `/users` | 생성 `{"username","password","role"}`. 이름 중복이면 409 | 201 |
-| GET | `/users/{id}` | 조회 | 200 |
-| PATCH | `/users/{id}` | 보낸 필드만 수정 `{"role","disabled","password"}` | 200 |
-| DELETE | `/users/{id}` | 삭제 (세션·토큰도 삭제) | 204 |
+| GET | `/users` | List (by name) | 200 |
+| POST | `/users` | Create `{"username","password","role"}`. 409 if the name is taken | 201 |
+| GET | `/users/{id}` | Get | 200 |
+| PATCH | `/users/{id}` | Update only the fields sent `{"role","disabled","password"}` | 200 |
+| DELETE | `/users/{id}` | Delete (also deletes sessions and tokens) | 204 |
 
-**레코드**
+**Records**
 
-| 메서드 | 경로 | 설명 | 성공 |
+| Method | Path | Description | Success |
 |---|---|---|---|
-| GET | `/records` | 목록 | 200 |
-| POST | `/records` | 생성. `targets`를 함께 넘기면 IP 기준으로 타겟을 만들거나 재사용해 연결 | 201 |
-| GET | `/records/{id}` | 조회 (연결된 타겟·헬스 포함) | 200 |
-| PUT | `/records/{id}` | 이름·타입·값·TTL 수정. **타겟 연결은 유지** (아래 연결 API로 관리) | 200 |
-| DELETE | `/records/{id}` | 삭제 | 204 |
-| GET | `/records/{id}/targets` | 연결된 타겟 목록 | 200 |
-| PUT | `/records/{id}/targets` | 연결 전체 교체 `{"target_ids": [...]}`. 하나라도 규칙 위반이면 아무것도 안 바꿈 | 200 |
-| PUT | `/records/{id}/targets/{target_id}` | 연결 (멱등) | 204 |
-| DELETE | `/records/{id}/targets/{target_id}` | 연결 해제 (멱등) | 204 |
+| GET | `/records` | List | 200 |
+| POST | `/records` | Create. If `targets` is included, targets are created or reused by IP and linked | 201 |
+| GET | `/records/{id}` | Get (includes linked targets and health) | 200 |
+| PUT | `/records/{id}` | Update name, type, value, and TTL. **Target links are kept** (manage them with the link APIs below) | 200 |
+| DELETE | `/records/{id}` | Delete | 204 |
+| GET | `/records/{id}/targets` | List linked targets | 200 |
+| PUT | `/records/{id}/targets` | Replace all links `{"target_ids": [...]}`. If any link violates a rule, nothing changes | 200 |
+| PUT | `/records/{id}/targets/{target_id}` | Link (idempotent) | 204 |
+| DELETE | `/records/{id}/targets/{target_id}` | Unlink (idempotent) | 204 |
 
-**타겟 · 헬스체크**
+**Targets and health checks**
 
-| 메서드 | 경로 | 설명 | 성공 |
+| Method | Path | Description | Success |
 |---|---|---|---|
-| GET | `/targets` | 목록. `?ip=`로 IP 하나 찾기 (없으면 빈 목록) | 200 |
-| POST | `/targets` | 생성. **같은 IP가 있으면 기존 타겟을 200으로 반환**, 새로 만들면 201 | 201 / 200 |
-| GET | `/targets/{id}` | 조회 | 200 |
-| DELETE | `/targets/{id}` | 삭제 (연결도 함께 삭제) | 204 |
-| GET | `/targets/{id}/records` | 이 타겟을 쓰는 레코드 목록 | 200 |
-| PUT | `/targets/{id}/health-check` | 헬스체크 명세 지정 (상태는 `unknown`으로 초기화) | 200 |
-| DELETE | `/targets/{id}/health-check` | 헬스체크 해제 | 204 |
-| POST | `/targets/{id}/health-check/run` | 즉시 검사하고 결과 반환. 명세가 없으면 409. DNS 반영은 다음 주기 | 200 |
+| GET | `/targets` | List. Use `?ip=` to find a single IP (empty list if not found) | 200 |
+| POST | `/targets` | Create. **If the IP already exists, returns the existing target with 200**; returns 201 when newly created | 201 / 200 |
+| GET | `/targets/{id}` | Get | 200 |
+| DELETE | `/targets/{id}` | Delete (links are deleted too) | 204 |
+| GET | `/targets/{id}/records` | List records that use this target | 200 |
+| PUT | `/targets/{id}/health-check` | Set the health check spec (status resets to `unknown`) | 200 |
+| DELETE | `/targets/{id}/health-check` | Remove the health check | 204 |
+| POST | `/targets/{id}/health-check/run` | Run a check immediately and return the result. 409 if no spec is set. DNS is updated on the next cycle | 200 |
 
-**이력**
+**History**
 
-| 메서드 | 경로 | 설명 |
+| Method | Path | Description |
 |---|---|---|
-| GET | `/history` | 최신순. `?kind=`, `?subject_id=`, `?actor=`, `?since=`·`?until=`(RFC3339), `?limit=`(기본 100, 최대 1000) |
+| GET | `/history` | Newest first. `?kind=`, `?subject_id=`, `?actor=`, `?since=`/`?until=` (RFC3339), `?limit=` (default 100, max 1000) |
 
-**DNS 벤더 (`DNS_PROVIDER` 설정 시, 미설정이면 503)**
+**DNS vendor (when `DNS_PROVIDER` is set; 503 if not set)**
 
-| 메서드 | 경로 | 설명 | 성공 |
+| Method | Path | Description | Success |
 |---|---|---|---|
-| GET | `/dns/records` | 벤더 레코드 목록. `?name=`, `?type=` | 200 |
-| POST | `/dns/records` | 벤더 레코드 생성 (`name`, `type`, `content`, `ttl`(기본 300), `comment`) | 201 |
-| GET | `/dns/records/{id}` | 조회 | 200 |
-| PUT | `/dns/records/{id}` | 전체 덮어쓰기 | 200 |
-| DELETE | `/dns/records/{id}` | 삭제 | 204 |
-| GET | `/dns/status` | 동기화 실행 현황 (마지막 실행·성공 시각, 마지막 오류, 누적 횟수). [DNS 동기화](dns-sync.md#동기화-상태-확인) 참고 | 200 |
-| POST | `/dns/sync` | 즉시 동기화. `?dry_run=true`면 계획만 반환. 일부 변경 실패 시 502 + `result`(변경별 `error`) | 200 |
+| GET | `/dns/records` | List vendor records. `?name=`, `?type=` | 200 |
+| POST | `/dns/records` | Create a vendor record (`name`, `type`, `content`, `ttl` (default 300), `comment`) | 201 |
+| GET | `/dns/records/{id}` | Get | 200 |
+| PUT | `/dns/records/{id}` | Overwrite entirely | 200 |
+| DELETE | `/dns/records/{id}` | Delete | 204 |
+| GET | `/dns/status` | Sync run status (last run and last success time, last error, cumulative counts). See [DNS sync](dns-sync.md#sync-status) | 200 |
+| POST | `/dns/sync` | Sync immediately. With `?dry_run=true`, returns only the plan. If some changes fail, returns 502 + `result` (with `error` per change) | 200 |
 
-> `/dns/records`로 직접 만든 레코드는 관리 표시가 없으므로 동기화가 지우지 않습니다. 동기화 대상 레코드는 `/records`와 `/targets`로 관리하세요.
-> 수동 동기화와 주기 작업은 동시에 실행되지 않도록 직렬화됩니다.
+> Records created directly through `/dns/records` carry no managed marker, so sync does not delete them. Manage records that should be synced through `/records` and `/targets`.
+> Manual syncs and the periodic job are serialized so they never run concurrently.
 
-### 요청·응답 형식
+### Request and response format
 
-- 목록 응답은 `{"items": [...]}`입니다 (비어 있으면 `[]`).
-- 오류 응답은 `{"error": "메시지"}`입니다.
-- 헬스체크 명세의 `timeout`은 Go duration 문자열입니다 (예: `"500ms"`, `"5s"`).
-- 타겟 응답의 `serving`은 DNS에 포함되는지 여부입니다 (`unhealthy`가 아니면 `true`).
-- 요청 본문은 최대 1MB입니다.
+- List responses are `{"items": [...]}` (`[]` when empty).
+- Error responses are `{"error": "message"}`.
+- `timeout` in a health check spec is a Go duration string (for example, `"500ms"`, `"5s"`).
+- `serving` in a target response indicates whether the target is included in DNS (`true` unless `unhealthy`).
+- Request bodies are limited to 1MB.
 
-| 상태 | 언제 |
+| Status | When |
 |---|---|
-| 400 | JSON·경로 ID·쿼리 형식 오류, 도메인 규칙 위반 (예: A 레코드에 IPv6, 잘못된 헬스체크 명세) |
-| 401 | 인증 없음 (세션·토큰이 없거나 만료·폐기, 비활성 사용자), 로그인 실패 |
-| 403 | 역할 권한 부족, 세션 인증 요청의 `X-CSRF-Token` 누락·불일치 |
-| 404 | 대상 없음 (레코드·타겟·벤더 레코드·사용자·토큰) |
-| 409 | 헬스체크 명세가 없는 타겟 검사, 사용자 이름 중복 |
-| 415 | JSON이 아닌 로그인 요청 |
-| 429 | 로그인 실패가 너무 많음 |
-| 500 | 내부 오류 (내용은 로그에만 남기고 응답에는 노출하지 않음) |
-| 502 | DNS 벤더 오류 (벤더 오류 코드·메시지 전달) |
-| 503 | DNS 벤더 미설정 |
+| 400 | Malformed JSON, path ID, or query; domain rule violation (for example, IPv6 in an A record, invalid health check spec) |
+| 401 | Not authenticated (no session or token, expired or revoked, disabled user), login failure |
+| 403 | Insufficient role, missing or mismatched `X-CSRF-Token` on a session-authenticated request |
+| 404 | Not found (record, target, vendor record, user, token) |
+| 409 | Checking a target with no health check spec, duplicate username |
+| 415 | Login request that is not JSON |
+| 429 | Too many failed logins |
+| 500 | Internal error (details are logged only, not exposed in the response) |
+| 502 | DNS vendor error (vendor error code and message are passed through) |
+| 503 | DNS vendor not configured |
 
-### 예시
+### Examples
 
 ```bash
 B=http://localhost:58080/api/v1; H="Authorization: Bearer $TOKEN"
 
-# 레코드 + 타겟 생성 (헬스체크 포함)
+# Create a record + target (with a health check)
 curl -H "$H" -X POST $B/records -d '{
   "name": "api.example.com", "type": "A", "ttl": 60,
   "targets": [
@@ -149,14 +149,14 @@ curl -H "$H" -X POST $B/records -d '{
   ]
 }'
 
-# 타겟을 즉시 검사
+# Check a target immediately
 curl -H "$H" -X POST $B/targets/<target-id>/health-check/run
 # → {"status":"healthy","checked_at":"..."}
 
-# 동기화 계획 확인 후 적용
+# Review the sync plan, then apply it
 curl -H "$H" -X POST "$B/dns/sync?dry_run=true"
 curl -H "$H" -X POST $B/dns/sync
 
-# 특정 타겟의 상태 변화 이력
+# Health status change history for a specific target
 curl -H "$H" "$B/history?kind=target.health_changed&subject_id=<target-id>"
 ```

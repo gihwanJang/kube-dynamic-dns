@@ -1,30 +1,30 @@
-# 웹 UI
+# Web UI
 
-바이너리에 포함되는 React 관리 화면입니다.
+The React admin UI embedded in the binary.
 
-## 웹 UI
+## Web UI
 
-`web/`의 React SPA를 빌드하면 `web/dist`가 Go 바이너리에 포함되어 서버 주소(`/`)에서 바로 열립니다. `/api/`가 아닌 경로는 정적 파일 또는 `index.html`(클라이언트 라우팅)로 응답합니다.
+Building the React SPA in `web/` embeds `web/dist` into the Go binary, so the UI opens directly at the server address (`/`). Paths other than `/api/` are served as static files or `index.html` (client-side routing).
 
-| 화면 | 내용 |
+| Page | Contents |
 |---|---|
-| 로그인 | 사용자 이름·비밀번호 |
-| 레코드 | 목록(타겟 IP·헬스 상태), 생성, 상세에서 수정·삭제, 타겟 연결·해제·새 IP 추가 |
-| 타겟 | 목록(헬스 상태·실패 사유·마지막 검사), 생성, 상세에서 헬스체크 설정(방식별 입력)·즉시 검사·해제, 연결된 레코드 |
-| DNS 벤더 | Cloudflare 레코드 목록(동기화/수동 구분)·생성·수정·삭제, 동기화 미리 보기·적용 |
-| 이력 | 종류·작업자·대상·개수로 거르기 |
-| 사용자 (admin) | 생성, 역할 변경, 비활성화, 비밀번호 재설정, 삭제 |
-| 내 계정 | 비밀번호 변경, API 토큰 발급(원문 1회 표시)·폐기 |
+| 로그인 (Login) | Username and password |
+| 레코드 (Records) | List (target IPs, health status), create; on the detail page, edit, delete, link/unlink targets, add new IPs |
+| 타겟 (Targets) | List (health status, failure reason, last check), create; on the detail page, configure the health check (inputs per method), run a check immediately, remove it; linked records |
+| DNS 벤더 (DNS providers) | List DNS provider records (synced vs. manual), create, edit, delete; preview and apply sync |
+| 이력 (History) | Filter by kind, actor, subject, and count |
+| 사용자 (Users) (admin) | Create, change role, disable, reset password, delete |
+| 내 계정 (My account) | Change password; issue (secret shown once) and revoke API tokens |
 
-역할에 맞지 않는 버튼은 숨기며, 실제 권한 확인은 서버가 합니다.
+Buttons that your role cannot use are hidden; the server performs the actual permission checks.
 
 ```bash
-# 빌드 (결과: web/dist → 다음 go build에 포함)
+# Build (output: web/dist → included in the next go build)
 cd web && npm ci && npm run build
 
-# 개발: Go 서버(58080)를 띄운 상태에서 Vite 개발 서버 실행 (API는 프록시)
-go run ./cmd/server          # 다른 터미널
+# Development: with the Go server (58080) running, start the Vite dev server (API is proxied)
+go run ./cmd/server          # in another terminal
 cd web && npm run dev        # http://localhost:5173
 ```
 
-빌드하지 않으면 `web/dist`에는 `.gitkeep`만 있어 `/`가 `web UI is not built` 안내를 응답합니다. API는 그대로 동작합니다. `scripts/build.sh`는 웹 UI와 서버를 한 번에 빌드합니다.
+If the UI is not built, `web/dist` contains only `.gitkeep`, and `/` responds with the `web UI is not built` notice. The API works as usual. `scripts/build.sh` builds the web UI and the server in one step.
