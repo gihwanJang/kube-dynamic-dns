@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # 1) Build the web UI (static files are platform independent, so build once on the build machine architecture)
-FROM --platform=$BUILDPLATFORM node:22-alpine AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
