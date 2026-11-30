@@ -68,6 +68,7 @@ Design and feature documents live in [docs/](docs/README.md).
 | [Database](docs/database.md) | SQLite settings, schema, migrations |
 | [REST API](docs/api.md) | Endpoints, request and response format, examples |
 | [Development guide](docs/development.md) | Running locally, testing |
+| [Releasing](docs/releasing.md) | Version tags, container images, binaries |
 
 ## Community
 

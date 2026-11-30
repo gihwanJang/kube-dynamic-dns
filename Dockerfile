@@ -11,13 +11,16 @@ RUN npm run build
 # 2) Build the Go server (no CGO, so cross-compile for the target architecture)
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS server
 ARG TARGETOS TARGETARCH
+# Release version embedded in the binary (reported by /healthz and the startup log)
+ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=web /src/web/dist ./web/dist
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags="-s -w" -o /out/kube-dynamic-dns ./cmd/server
+    go build -trimpath -ldflags="-s -w -X kube-dynamic-dns/internal/version.Version=${VERSION}" \
+    -o /out/kube-dynamic-dns ./cmd/server
 
 # 3) Runtime image
 FROM gcr.io/distroless/static-debian12:nonroot

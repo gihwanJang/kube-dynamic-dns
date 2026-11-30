@@ -1154,9 +1154,10 @@ components:
     ServerStatus:
       type: object
       additionalProperties: false
-      required: [status, uptime, time]
+      required: [status, version, uptime, time]
       properties:
         status: { type: string, const: ok }
+        version: { type: string, description: Server build version ("dev" for local builds), examples: ["v1.2.3"] }
         uptime: { type: string, description: Go duration string, examples: ["1h2m3.5s"] }
         time: { type: string, format: date-time }
 

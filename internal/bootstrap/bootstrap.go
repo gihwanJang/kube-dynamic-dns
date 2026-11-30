@@ -21,6 +21,7 @@ import (
 	"kube-dynamic-dns/internal/config"
 	"kube-dynamic-dns/internal/domain"
 	"kube-dynamic-dns/internal/port"
+	"kube-dynamic-dns/internal/version"
 	"kube-dynamic-dns/web"
 
 	"github.com/gin-gonic/gin"
@@ -111,7 +112,7 @@ func Run(ctx context.Context) error {
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
-	log.Printf("starting server: env=%s port=%d", cfg.Env, cfg.Port)
+	log.Printf("starting server: version=%s env=%s port=%d", version.Version, cfg.Env, cfg.Port)
 
 	select {
 	case err := <-serveErr:

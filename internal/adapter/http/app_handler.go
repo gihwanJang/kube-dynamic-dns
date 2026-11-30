@@ -8,6 +8,7 @@ import (
 	"kube-dynamic-dns/api"
 	"kube-dynamic-dns/internal/app"
 	"kube-dynamic-dns/internal/domain"
+	"kube-dynamic-dns/internal/version"
 
 	"github.com/gin-gonic/gin"
 )
@@ -118,9 +119,10 @@ func (h *AppHandler) Register(r *gin.Engine) {
 
 func (h *AppHandler) health(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
-		"status": "ok",
-		"uptime": time.Since(h.startTime).String(),
-		"time":   time.Now().UTC().Format(time.RFC3339),
+		"status":  "ok",
+		"version": version.Version,
+		"uptime":  time.Since(h.startTime).String(),
+		"time":    time.Now().UTC().Format(time.RFC3339),
 	})
 }
 

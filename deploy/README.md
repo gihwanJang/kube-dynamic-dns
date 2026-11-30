@@ -4,7 +4,7 @@ The manifests in [`k8s/`](k8s) deploy a single replica with a PersistentVolumeCl
 
 ## Image
 
-Pre-built images are published to the GitHub Container Registry as `ghcr.io/gihwanjang/kube-dynamic-dns`. To build and push your own multi-arch image:
+Pre-built multi-arch images are published to the GitHub Container Registry as `ghcr.io/gihwanjang/kube-dynamic-dns` for every release (`latest`, and version tags such as `1.2.3` and `1.2`; see [Releasing](../docs/releasing.md)). Pin a version tag in production instead of `latest`. To build and push your own multi-arch image:
 
 ```bash
 docker buildx build --platform linux/amd64,linux/arm64 \
