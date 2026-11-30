@@ -22,7 +22,8 @@ Design and feature documentation for kube-dynamic-dns. For an introduction and g
 - [Configuration](configuration.md): environment variables and `.env` files
 - [REST API](api.md): authentication, endpoints, request and response formats, examples
 - [Deployment](../deploy/README.md): container image, Kubernetes deployment
-- [Development guide](development.md): running locally, testing
+- [Development guide](development.md)
+- [Releasing](releasing.md): version tags, container images, binaries: running locally, testing
 - [Roadmap](roadmap.md)
 
 ## Community

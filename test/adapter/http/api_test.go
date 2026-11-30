@@ -19,7 +19,7 @@ func TestHealthz(t *testing.T) {
 	a := newAPI(t)
 	a.token = "" // must be open even without auth
 	out := a.must(http.StatusOK, "GET", "/healthz", nil)
-	if out["status"] != "ok" || out["uptime"] == "" {
+	if out["status"] != "ok" || out["version"] != "dev" || out["uptime"] == "" {
 		t.Fatalf("body = %v", out)
 	}
 	if _, err := time.Parse(time.RFC3339, str(out, "time")); err != nil {
